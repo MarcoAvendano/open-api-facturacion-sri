@@ -17,6 +17,16 @@ import { STORAGE_PATHS } from '../utils/storage-paths';
 import { FileUrlService } from './file-url.service';
 import { isPrivateFile } from './private-files';
 
+const FILE_HEADERS = [
+  'Accept-Ranges',
+  'Cache-Control',
+  'Content-Length',
+  'Content-Range',
+  'Content-Type',
+  'ETag',
+  'Last-Modified',
+];
+
 /** Error de `res.sendFile`: rango o precondición que no se cumple, etc. */
 interface SendFileError extends Error {
   status?: number;
@@ -58,7 +68,8 @@ export class PrivateFilesController {
       fileName,
       { root: join(STORAGE_PATHS.pdfs, type) },
       (error?: SendFileError) => {
-        if (!error || res.headersSent) return;
+        // ECONNABORTED: el cliente canceló, no hay a quién responder
+        if (!error || res.headersSent || error.code === 'ECONNABORTED') return;
 
         const status = error.status ?? 500;
         if (status >= 500) {
@@ -67,11 +78,7 @@ export class PrivateFilesController {
           );
         }
         // Describen el archivo que no se envió: el cliente lo esperaría
-        for (const header of res.getHeaderNames()) {
-          if (/^(content-|etag$|last-modified$|cache-control$)/.test(header)) {
-            res.removeHeader(header);
-          }
-        }
+        FILE_HEADERS.forEach((header) => res.removeHeader(header));
         res
           .status(status)
           .set(error.headers ?? {})

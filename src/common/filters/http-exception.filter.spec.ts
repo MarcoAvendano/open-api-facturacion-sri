@@ -2,16 +2,22 @@ import { ArgumentsHost, Logger, NotFoundException } from '@nestjs/common';
 import { AllExceptionsFilter } from './http-exception.filter';
 
 describe('AllExceptionsFilter', () => {
-  const logged = (url: string) => {
+  let lastStack: string | undefined;
+
+  const logged = (
+    url: string,
+    error: Error = new NotFoundException('no está'),
+  ) => {
     const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     const response = { status: jest.fn().mockReturnThis(), json: jest.fn() };
-    new AllExceptionsFilter().catch(new NotFoundException('no está'), {
+    new AllExceptionsFilter().catch(error, {
       switchToHttp: () => ({
         getResponse: () => response,
         getRequest: () => ({ method: 'GET', url }),
       }),
     } as unknown as ArgumentsHost);
-    const message = log.mock.calls[0][0] as string;
+    const [message, stack] = log.mock.calls[0] as [string, string?];
+    lastStack = stack;
     log.mockRestore();
     return message;
   };
@@ -23,6 +29,18 @@ describe('AllExceptionsFilter', () => {
     expect(logged('/realtime/events?token=a.b.c&x=1')).toBe(
       'GET /realtime/events?token=***&x=1 - 404 - no está',
     );
+  });
+
+  it('tampoco si el mensaje o el stack repiten la URL', () => {
+    const url = '/x?token=a.b.c';
+    expect(logged(url, new NotFoundException(`Cannot GET ${url}`))).toBe(
+      'GET /x?token=*** - 404 - Cannot GET /x?token=***',
+    );
+    expect(logged(url, new Error(`fallo en ${url} "ver"`))).toBe(
+      'GET /x?token=*** - 500 - fallo en /x?token=*** "ver"',
+    );
+    expect(lastStack).toContain('token=***');
+    expect(lastStack).not.toContain('a.b.c');
   });
 
   it('registra el resto de la URL sin cambios', () => {
