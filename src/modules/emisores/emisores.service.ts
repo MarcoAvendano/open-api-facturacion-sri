@@ -178,22 +178,15 @@ export class EmisoresService {
   /**
    * Valida que un RUC pertenece a un emisor del tenant del usuario.
    * SUPERADMIN tiene acceso a todos. Lanza ForbiddenException si no tiene acceso.
-   * Retorna el emisor validado: si el RUC está en varios tenants, el propio.
+   * Retorna el emisor validado.
+   *
+   * Comprueba la primera fila del RUC, la misma que usan después `sri` y la
+   * firma, que buscan solo por RUC: aceptar otra daría acceso a datos ajenos.
    */
   async validateRucAccess(
     ruc: string,
     user: JwtPayload,
   ): Promise<EmisorResponseDto> {
-    if (user.rol !== UserRole.SUPERADMIN && user.tenantId) {
-      const propio = await this.repository.findByRucAndTenant(
-        ruc,
-        user.tenantId,
-      );
-      if (propio) {
-        return this.mapToResponse(propio);
-      }
-    }
-
     const emisor = await this.findByRuc(ruc);
 
     if (!emisor) {
@@ -215,6 +208,26 @@ export class EmisoresService {
     }
 
     return emisor;
+  }
+
+  /**
+   * Emisor al que el usuario puede vincular un certificado. Si el RUC está en
+   * varios tenants, el propio. No autoriza operaciones que busquen por RUC.
+   */
+  async findCertificateHolder(
+    ruc: string,
+    user: JwtPayload,
+  ): Promise<EmisorResponseDto> {
+    if (user.rol !== UserRole.SUPERADMIN && user.tenantId) {
+      const propio = await this.repository.findByRucAndTenant(
+        ruc,
+        user.tenantId,
+      );
+      if (propio) {
+        return this.mapToResponse(propio);
+      }
+    }
+    return this.validateRucAccess(ruc, user);
   }
 
   async findByRuc(ruc: string): Promise<EmisorResponseDto | null> {

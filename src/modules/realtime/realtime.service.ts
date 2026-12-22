@@ -198,6 +198,7 @@ export class RealtimeService {
 
   @OnEvent('certificado.eliminado')
   handleCertificadoEliminado(payload: any): void {
-    this.sendToTenant('certificado.eliminado', payload, payload.tenantId);
+    const { tenantId, ...data } = payload;
+    this.sendToTenant('certificado.eliminado', data, tenantId);
   }
 }

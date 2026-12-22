@@ -15,9 +15,9 @@ import {
   Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { memoryStorage } from 'multer';
+import { rmSync, writeFileSync } from 'fs';
+import { basename, join } from 'path';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   ApiTags,
@@ -43,7 +43,6 @@ import {
   type AlcanceEmisores,
 } from '../emisores/emisores.repository';
 import type { EmisorResponseDto } from '../emisores/dto';
-import { RemoveUploadOnErrorInterceptor } from './remove-upload-on-error.interceptor';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { XmlSignerService } from '../sri/services/xml-signer.service';
 import { EmisoresService } from '../emisores/emisores.service';
@@ -79,6 +78,12 @@ export class CertificateController {
     fileName: string,
     user: JwtPayload,
   ): Promise<void> {
+    const noExiste = new NotFoundException(
+      `El certificado ${fileName} no existe`,
+    );
+    // Una ruta como `./x` apunta al mismo archivo, pero ningún emisor la usa
+    if (basename(fileName) !== fileName) throw noExiste;
+
     const alcance = this.alcance(user);
     if (alcance === 'todos') return;
 
@@ -88,9 +93,7 @@ export class CertificateController {
         fileName,
         alcance,
       ));
-    if (!propio) {
-      throw new NotFoundException(`El certificado ${fileName} no existe`);
-    }
+    if (!propio) throw noExiste;
   }
 
   /**
@@ -234,14 +237,8 @@ export class CertificateController {
   @ApiResponse({ status: 400, description: 'Certificado inválido' })
   @UseInterceptors(
     FileInterceptor('cert', {
-      storage: diskStorage({
-        destination: (req, file, cb) => {
-          cb(null, STORAGE_PATHS.certs);
-        },
-        filename: (req, file, cb) => {
-          cb(null, generateCertificateFilename(file.originalname));
-        },
-      }),
+      // En memoria: nada llega al disco hasta validar el acceso
+      storage: memoryStorage(),
       fileFilter: (req, file, cb) => {
         if (file.originalname.toLowerCase().endsWith('.p12')) {
           cb(null, true);
@@ -256,7 +253,6 @@ export class CertificateController {
         fileSize: 5 * 1024 * 1024, // 5MB
       },
     }),
-    RemoveUploadOnErrorInterceptor,
   )
   async uploadCertificate(
     @UploadedFile() file: Express.Multer.File,
@@ -269,7 +265,6 @@ export class CertificateController {
 
     const { password, ruc } = body;
 
-    // Ante cualquier error, RemoveUploadOnErrorInterceptor borra el archivo
     if (!password) {
       throw new BadRequestException(
         'Se requiere la contraseña del certificado para validar su vigencia',
@@ -283,12 +278,19 @@ export class CertificateController {
     }
 
     // Validar acceso tenant antes de procesar
-    const emisor = await this.emisoresService.validateRucAccess(ruc, user);
+    const emisor = await this.emisoresService.findCertificateHolder(ruc, user);
+
+    const fileName = generateCertificateFilename(file.originalname);
+    const filePath = join(STORAGE_PATHS.certs, fileName);
+    let vinculado = false;
 
     try {
+      // `wx` falla antes que reemplazar un archivo existente
+      writeFileSync(filePath, file.buffer, { flag: 'wx' });
+
       // Validate certificate expiry
       const validation = this.certificateService.validateCertificateExpiry(
-        file.filename,
+        fileName,
         password,
       );
 
@@ -308,7 +310,7 @@ export class CertificateController {
         success: true,
         data: {
           message: 'Certificado subido y validado correctamente',
-          fileName: file.filename,
+          fileName,
           size: file.size,
           uploadedAt: new Date().toISOString(),
           validation: {
@@ -326,17 +328,14 @@ export class CertificateController {
       }
 
       // Bind certificate to emisor (mandatory)
-      const filePath = join(STORAGE_PATHS.certs, file.filename);
-      const p12Buffer = readFileSync(filePath);
-
       const bindingResult = await this.bindCertificateToEmisor(
         emisor,
         user,
-        file.filename,
+        fileName,
         password,
         validation.expiryDate,
         validation.subject?.commonName || '',
-        p12Buffer,
+        file.buffer,
       );
 
       if (!bindingResult.success) {
@@ -348,15 +347,16 @@ export class CertificateController {
         );
       }
 
+      vinculado = true;
       response.data.emisorBinding = {
         ruc: ruc,
         message: 'Certificado vinculado al emisor correctamente',
       };
       this.logger.log(
-        `Certificado ${file.filename} vinculado al emisor RUC: ${ruc}`,
+        `Certificado ${fileName} vinculado al emisor RUC: ${ruc}`,
       );
       this.eventEmitter.emit('certificado.subido', {
-        fileName: file.filename,
+        fileName,
         size: file.size,
         subject: validation.subject?.commonName || '',
         tenantId: emisor.tenantId ?? null,
@@ -364,6 +364,9 @@ export class CertificateController {
 
       return response;
     } catch (error) {
+      // Sin vincular nadie puede usar el archivo: no se conserva
+      if (!vinculado) rmSync(filePath, { force: true });
+
       if (error instanceof HttpException) {
         throw error;
       }

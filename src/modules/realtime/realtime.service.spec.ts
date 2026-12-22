@@ -329,6 +329,12 @@ describe('RealtimeService', () => {
       ]);
     });
 
+    it('certificado.eliminado no envía el tenantId usado para enrutar', () => {
+      const data = { fileName: 'x', emisoresActualizados: 1 };
+      service.handleCertificadoEliminado({ ...data, tenantId: 'tenant-1' });
+      expect(uno).toEqual([{ event: 'certificado.eliminado', data }]);
+    });
+
     it.each(['handleCertificadoSubido', 'handleCertificadoEliminado'] as const)(
       '%s usa el tenant del evento y sin él solo llega a SUPERADMIN',
       (handler) => {

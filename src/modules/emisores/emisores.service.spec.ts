@@ -385,25 +385,37 @@ describe('EmisoresService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('debe retornar la fila propia si el RUC está en varios tenants', async () => {
-      // La primera fila del RUC es de otro tenant.
+    it('no da acceso por RUC si la primera fila es de otro tenant', async () => {
       repository.findByRuc.mockResolvedValueOnce(mockEmisorRow);
+      await expect(
+        service.validateRucAccess('1712345678001', otherTenantUser),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.findByRucAndTenant).not.toHaveBeenCalled();
+    });
+
+    it('findCertificateHolder prefiere la fila propia aunque el RUC se repita', async () => {
       repository.findByRucAndTenant.mockResolvedValueOnce({
         ...mockEmisorRow,
         id: 'emisor-uuid-2',
         tenant_id: 'tenant-uuid-2',
       });
-
-      const result = await service.validateRucAccess(
+      const emisor = await service.findCertificateHolder(
         '1712345678001',
         otherTenantUser,
       );
-
-      expect(result.id).toBe('emisor-uuid-2');
+      expect(emisor.id).toBe('emisor-uuid-2');
       expect(repository.findByRucAndTenant).toHaveBeenCalledWith(
         '1712345678001',
-        'tenant-uuid-2',
+        otherTenantUser.tenantId,
       );
+    });
+
+    it('findCertificateHolder rechaza un RUC que solo tiene otro tenant', async () => {
+      repository.findByRucAndTenant.mockResolvedValueOnce(undefined);
+      repository.findByRuc.mockResolvedValueOnce(mockEmisorRow);
+      await expect(
+        service.findCertificateHolder('1712345678001', otherTenantUser),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('debe lanzar NotFoundException si el RUC no existe', async () => {

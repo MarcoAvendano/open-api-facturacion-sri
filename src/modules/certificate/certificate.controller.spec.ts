@@ -407,6 +407,17 @@ describe('CertificateController: propiedad de certificados', () => {
       expect(files()).toEqual(['a.p12', 'b.p12', 'orphan.p12']);
     });
 
+    it('ni SUPERADMIN puede nombrar un archivo por una ruta alternativa', async () => {
+      for (const alias of [`./${EXISTING[1]}`, `../x/${EXISTING[1]}`]) {
+        await http()
+          .delete(`/certificates/delete-cert/${encodeURIComponent(alias)}`)
+          .set('x-user', 'root')
+          .expect(404);
+      }
+      expect(files()).toEqual(EXISTING);
+      expect(repository.linked().eb).toBe(EXISTING[1]);
+    });
+
     it('termina el borrado aunque el archivo no se pueda eliminar', async () => {
       jest
         .spyOn(app.get(CertificateService), 'deleteCertificate')
@@ -591,6 +602,23 @@ describe('CertificateController: propiedad de certificados', () => {
       ['de SUPERADMIN con RUC inexistente', 'root', ok('9999999999999'), 404],
     ])('borra el archivo nuevo %s', async (_case, who, fields, status) => {
       await fails(who, fields, status);
+    });
+
+    it('una subida cortada no deja nada en el disco', async () => {
+      const boundary = 'XB';
+      const body =
+        `--${boundary}\r\nContent-Disposition: form-data; name="cert"; filename="${EXISTING[0]}"\r\n` +
+        `Content-Type: application/octet-stream\r\n\r\n${'x'.repeat(100000)}`;
+      await http()
+        .post('/certificates/upload-cert')
+        .set('x-user', 'a')
+        .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
+        .send(body)
+        .expect(400);
+      await new Promise((done) => setTimeout(done, 200));
+
+      expect(files()).toEqual(EXISTING);
+      expectOriginalsIntact();
     });
 
     it('borra el archivo nuevo si el certificado no es válido', async () => {
