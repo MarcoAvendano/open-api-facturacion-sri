@@ -14,6 +14,17 @@ import * as schema from './schema';
 
 export type Orm = NodePgDatabase<typeof schema>;
 
+/**
+ * Drizzle dentro de una transacción abierta. Sin `transaction`: abrir otra
+ * sobre la misma conexión confirmaría la exterior antes de tiempo.
+ */
+export type OrmTx = Omit<Orm, 'transaction'>;
+
+type RunQuery = (
+  query: string | { text: string },
+  params?: unknown[],
+) => Promise<QueryResult>;
+
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private pool: Pool | undefined;
@@ -57,7 +68,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         );
       });
 
-      this.instrumentPool(this.pool);
+      this.pool.query = this.timed(
+        this.pool.query.bind(this.pool) as unknown as RunQuery,
+      ) as unknown as Pool['query'];
       unwrapDrizzleErrors();
       this.drizzleDb = drizzle(this.pool, { schema });
 
@@ -116,19 +129,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Mide y registra toda consulta directa al pool, venga de query() o de Drizzle.
+   * Mide y registra cada consulta, venga de query() o de Drizzle.
    * Solo loguea operación y latencia — nunca el SQL crudo ni los valores.
    */
-  private instrumentPool(pool: Pool): void {
-    const run = pool.query.bind(pool) as (
-      query: string | { text: string },
-      params?: unknown[],
-    ) => Promise<QueryResult>;
-
-    const timed = async (
-      query: string | { text: string },
-      params?: unknown[],
-    ): Promise<QueryResult> => {
+  private timed(run: RunQuery): RunQuery {
+    return async (query, params) => {
       const text = typeof query === 'string' ? query : query.text;
       const operation = text.trim().split(/\s+/)[0].toUpperCase();
       const slowQueryThreshold = this.configService.get<number>(
@@ -154,8 +159,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         throw error;
       }
     };
-
-    pool.query = timed as unknown as Pool['query'];
   }
 
   /**
@@ -207,19 +210,37 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Execute a transaction with automatic commit/rollback
+   * Execute a transaction with automatic commit/rollback.
+   *
+   * `tx` es Drizzle sobre la misma conexión que `client`, así que ambos
+   * comparten la transacción. No se usa `orm.transaction()` porque en Drizzle
+   * 0.45 un BEGIN fallido no devuelve la conexión al pool.
    */
   async transaction<T>(
-    callback: (client: PoolClient) => Promise<T>,
+    callback: (client: PoolClient, tx: OrmTx) => Promise<T>,
   ): Promise<T> {
     const client = await this.getClient();
+    const tx = drizzle(
+      {
+        query: this.timed(client.query.bind(client) as unknown as RunQuery),
+      } as unknown as PoolClient,
+      { schema },
+    );
+
     try {
       await client.query('BEGIN');
-      const result = await callback(client);
+      const result = await callback(client, tx);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        // Conexión caída: el error que importa es el original
+        this.logger.error(
+          `[DB] ❌ ROLLBACK falló: ${(rollbackError as Error).message}`,
+        );
+      }
       throw error;
     } finally {
       client.release();

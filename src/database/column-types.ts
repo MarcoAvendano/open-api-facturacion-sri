@@ -28,8 +28,12 @@ export const localDate = customType<{ data: Date; driverData: string }>({
  * la columna. Sirve para fechas en texto (`2026-03-01`) y números hacia
  * `numeric`: así una fecha inexistente falla en vez de correrse de día.
  */
-export const pgInput = <Column>(value: string | number | null): SQL<Column> =>
-  sql<Column>`${value}`;
+export const pgInput = <Column>(
+  value: string | number | Date | null,
+): SQL<Column> =>
+  // `sql.param` y no el valor suelto: Drizzle expandiría una lista y omitiría
+  // `undefined`, y ambos romperían la sentencia
+  sql<Column>`${sql.param(value ?? null)}`;
 
 /**
  * Para `.limit()` y `.offset()`. Drizzle omite en silencio un valor negativo y

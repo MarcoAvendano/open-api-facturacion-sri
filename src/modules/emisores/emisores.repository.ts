@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, isNotNull, sql, type SQL } from 'drizzle-orm';
-import { pgRowCount } from '../../database/column-types';
+import { pgInput, pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
   emisores,
@@ -48,7 +48,7 @@ const sinCertificado = {
  * La fecha sale de un certificado ajeno y puede ser inválida: se envía tal cual
  * para que la rechace PostgreSQL, en vez de fallar al serializarla en Drizzle.
  */
-const fechaDeCertificado = (fecha: Date | null) => sql<Date>`${fecha}`;
+const fechaDeCertificado = (fecha: Date | null) => pgInput<Date>(fecha);
 
 type PageFilters = { limit: number; estado: string; cursor?: string };
 

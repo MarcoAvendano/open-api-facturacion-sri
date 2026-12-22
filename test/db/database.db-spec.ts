@@ -2,6 +2,7 @@ import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { eq, getTableColumns, getTableName, is, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { DatabaseService } from '../../src/database';
+import { pgInput } from '../../src/database/column-types';
 import * as schema from '../../src/database/schema';
 import { connectTestDatabase } from './connect';
 
@@ -91,6 +92,29 @@ describe('Drizzle sobre DatabaseService', () => {
     );
     expect(raw?.dia).toBe('2025-12-31');
     expect(row.porcentaje).toBe('1.75');
+  });
+
+  it('pgInput pasa el valor a PostgreSQL como lo haría query()', async () => {
+    const probar = async (value: unknown) =>
+      db.orm
+        .select({ x: sql<unknown>`${pgInput(value as string)}::text` })
+        .from(sql`(select 1) t`)
+        .then(
+          (rows) => rows[0].x,
+          (error: { code: string }) => error.code,
+        );
+    const conQuery = async (value: unknown) =>
+      db.query<{ x: unknown }>('SELECT $1::text AS x', [value]).then(
+        ({ rows }) => rows[0].x,
+        (error: { code: string }) => error.code,
+      );
+
+    for (const value of ['a', '', 0, 1.5, null, undefined, [], [1, 2], {}]) {
+      expect([value, await probar(value)]).toEqual([
+        value,
+        await conQuery(value),
+      ]);
+    }
   });
 
   it('propaga el error original de pg, sin SQL ni parámetros', async () => {
