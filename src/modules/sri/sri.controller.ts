@@ -678,7 +678,8 @@ export class SriController {
         emisorIds: [emisor.id],
       });
     }
-    return this.sriService.sincronizarConSri(body);
+    // El cuerpo no se valida: `emisorIds` es interno y no puede venir de afuera
+    return this.sriService.sincronizarConSri({ ...body, emisorIds: undefined });
   }
 
   // ==========================================

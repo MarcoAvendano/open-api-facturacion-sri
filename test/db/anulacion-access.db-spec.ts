@@ -821,6 +821,16 @@ describe('Acceso a la anulación de comprobantes', () => {
     expect(await sincronizar('a', { rucEmisor: RUC_A })).toEqual([CLAVES.a]);
     await db.query('DELETE FROM comprobantes WHERE clave_acceso = $1', [ajena]);
 
+    // `emisorIds` es interno: en el cuerpo se ignora
+    for (const emisorIds of [[id(12)], 'abc']) {
+      expect(await sincronizar('root', { emisorIds })).toEqual(
+        Object.values(CLAVES).sort(),
+      );
+      expect(
+        await sincronizar('root', { rucEmisor: RUC_B, emisorIds }),
+      ).toEqual([CLAVES.b]);
+    }
+
     expect(await sincronizar('root', {})).toEqual(Object.values(CLAVES).sort());
     for (const [who, body] of [
       ['a', { rucEmisor: RUC_B }],
