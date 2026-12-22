@@ -613,7 +613,7 @@ export class SriRepositoryService {
   /**
    * Busca un comprobante por clave de acceso con info de XML disponible
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   async findComprobanteConDetalles(claveAcceso: string): Promise<any> {
     return this.db.queryOne<any>(
       `SELECT 
@@ -659,7 +659,7 @@ export class SriRepositoryService {
   /**
    * Obtiene los totales (impuestos agrupados) de un comprobante
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   async findTotalesByComprobanteId(comprobanteId: string): Promise<any[]> {
     const result = await this.db.query<any>(
       `SELECT
@@ -679,7 +679,6 @@ export class SriRepositoryService {
   /**
    * Obtiene los impuestos de los detalles de un comprobante
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async findImpuestosByComprobanteId(comprobanteId: string): Promise<any[]> {
     const result = await this.db.query<any>(
       `SELECT
@@ -701,7 +700,7 @@ export class SriRepositoryService {
   /**
    * Obtiene los pagos de un comprobante
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   async findPagosByComprobanteId(comprobanteId: string): Promise<any[]> {
     const result = await this.db.query<any>(
       `SELECT forma_pago, total, plazo, unidad_tiempo

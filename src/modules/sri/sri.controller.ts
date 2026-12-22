@@ -11,7 +11,6 @@ import {
   HttpStatus,
   Logger,
   NotFoundException,
-  BadRequestException,
   ForbiddenException,
   UseInterceptors,
   UploadedFile,
@@ -27,7 +26,6 @@ import {
   ApiBody,
   ApiBearerAuth,
   ApiConsumes,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { SriService } from './sri.service';

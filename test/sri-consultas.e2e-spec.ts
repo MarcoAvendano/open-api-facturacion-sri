@@ -139,15 +139,13 @@ describe('SRI Consultas — Integration Tests (supertest)', () => {
           provide: EmisoresService,
           useValue: {
             validateRucAccess: jest.fn().mockResolvedValue(undefined),
-            findByTenantId: jest
-              .fn()
-              .mockResolvedValue([
-                {
-                  id: 'emisor-1',
-                  ruc: rucFromClave,
-                  razon_social: 'Empresa Test',
-                },
-              ]),
+            findByTenantId: jest.fn().mockResolvedValue([
+              {
+                id: 'emisor-1',
+                ruc: rucFromClave,
+                razon_social: 'Empresa Test',
+              },
+            ]),
           },
         },
         {

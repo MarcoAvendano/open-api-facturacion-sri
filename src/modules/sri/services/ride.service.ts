@@ -9,7 +9,6 @@ import {
   TipoIdentificacion,
 } from '../constants/sri.enums';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
 
 @Injectable()
@@ -63,25 +62,24 @@ export class RideService {
       RideService.RIDE_TEMPLATE_ID,
     );
 
-    return this.pdfService.generatePDF(rideData as AnyRecord, templatePath);
+    return this.pdfService.generatePDF(rideData, templatePath);
   }
 
   /**
    * Mapea los datos del comprobante al formato requerido por el template RIDE
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   private mapComprobanteToRideData(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     comprobante: any,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     detalles: any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     totales: any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     impuestos: any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     pagos: any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     infoAdicional: any[],
   ): AnyRecord {
     const ambienteDesc =
@@ -107,7 +105,7 @@ export class RideService {
       comprobante.moneda === 'DOLAR' ? 'USD' : comprobante.moneda || 'USD';
 
     // Group impuestos by detalle_id for embedding in detalles
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     const impuestosByDetalle: Record<string, any[]> = {};
     for (const imp of impuestos) {
       const key = imp.comprobante_detalle_id;

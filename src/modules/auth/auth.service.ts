@@ -109,7 +109,7 @@ export class AuthService {
     });
 
     // Decodificar para obtener el exp exacto en segundos
-    const decodedAccess = this.jwtService.decode(accessToken) as any;
+    const decodedAccess = this.jwtService.decode(accessToken);
     const expiresInSeconds = Math.max(
       0,
       decodedAccess.exp - Math.floor(Date.now() / 1000),

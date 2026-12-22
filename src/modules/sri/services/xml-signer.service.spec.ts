@@ -107,12 +107,10 @@ jest.mock('xmldom', () => {
 jest.mock('@peculiar/webcrypto', () => ({
   Crypto: jest.fn(() => ({
     subtle: {
-      importKey: jest
-        .fn()
-        .mockResolvedValue({
-          type: 'private',
-          algorithm: { name: 'RSASSA-PKCS1-v1_5' },
-        }),
+      importKey: jest.fn().mockResolvedValue({
+        type: 'private',
+        algorithm: { name: 'RSASSA-PKCS1-v1_5' },
+      }),
     },
   })),
 }));

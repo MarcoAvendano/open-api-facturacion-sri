@@ -176,7 +176,7 @@ describe('EmisoresService', () => {
 
       await service.findAll({});
 
-      const sql = db.query.mock.calls[0][0] as string;
+      const sql = db.query.mock.calls[0][0];
       expect(sql).toContain('LIMIT');
       const params = db.query.mock.calls[0][1] as unknown[];
       expect(params[params.length - 1]).toBe(21);
@@ -194,7 +194,7 @@ describe('EmisoresService', () => {
       });
 
       expect(result.data).toHaveLength(1);
-      const sql = db.query.mock.calls[0][0] as string;
+      const sql = db.query.mock.calls[0][0];
       expect(sql).toContain('tenant_id = $1');
     });
 
@@ -402,7 +402,7 @@ describe('EmisoresService', () => {
 
       expect(result).toHaveLength(1);
       expect(result[0].estado).toBe('ACTIVO');
-      const sql = db.query.mock.calls[0][0] as string;
+      const sql = db.query.mock.calls[0][0];
       expect(sql).toContain("estado = 'ACTIVO'");
     });
 
@@ -512,7 +512,7 @@ describe('EmisoresService', () => {
       const result = await service.update('emisor-uuid-1', updateDto);
 
       expect(result.id).toBe('emisor-uuid-1');
-      const updateSql = db.query.mock.calls[1][0] as string;
+      const updateSql = db.query.mock.calls[1][0];
       expect(updateSql).toContain('razon_social');
       expect(updateSql).toContain('ambiente');
     });
@@ -575,7 +575,7 @@ describe('EmisoresService', () => {
       const result = await service.delete('emisor-uuid-1');
 
       expect(result.id).toBe('emisor-uuid-1');
-      const updateSql = db.query.mock.calls[1][0] as string;
+      const updateSql = db.query.mock.calls[1][0];
       expect(updateSql).toContain('INACTIVO');
     });
 
@@ -663,7 +663,7 @@ describe('EmisoresService', () => {
       const result = await service.deleteCertificado('emisor-uuid-1');
 
       expect(result.id).toBe('emisor-uuid-1');
-      const updateSql = db.query.mock.calls[1][0] as string;
+      const updateSql = db.query.mock.calls[1][0];
       expect(updateSql).toContain('certificado_p12 = NULL');
     });
 

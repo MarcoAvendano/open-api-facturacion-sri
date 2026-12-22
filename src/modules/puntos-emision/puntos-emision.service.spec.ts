@@ -246,7 +246,7 @@ describe('PuntosEmisionService', () => {
       expect(result.id).toBe('pe-uuid-1');
       // Verificar que se actualizó establecimiento
       const estabUpdateCall = db.query.mock.calls[2];
-      const estabSql = estabUpdateCall[0] as string;
+      const estabSql = estabUpdateCall[0];
       expect(estabSql).toContain('UPDATE establecimientos');
     });
 
@@ -312,7 +312,7 @@ describe('PuntosEmisionService', () => {
       const result = await service.delete('emisor-uuid-1', 'pe-uuid-1');
 
       expect(result.estado).toBe('INACTIVO');
-      const updateSql = db.query.mock.calls[2][0] as string;
+      const updateSql = db.query.mock.calls[2][0];
       expect(updateSql).toContain('INACTIVO');
     });
 

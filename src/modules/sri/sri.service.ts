@@ -402,8 +402,8 @@ export class SriService {
   /**
    * Obtiene un comprobante por clave de acceso con sus detalles
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async obtenerComprobante(claveAcceso: string): Promise<any> {
+
+  async obtenerComprobante(claveAcceso: string) {
     const comprobante =
       await this.repository.findComprobanteConDetalles(claveAcceso);
     if (!comprobante) {
