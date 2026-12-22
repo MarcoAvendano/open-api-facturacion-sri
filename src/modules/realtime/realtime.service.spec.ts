@@ -3,11 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { RealtimeService } from './realtime.service';
 import { UserRole } from '../auth/dto/auth.dto';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 
 describe('RealtimeService', () => {
   let service: RealtimeService;
   let jwtService: { verify: jest.Mock };
   let configService: { get: jest.Mock };
+  let resolver: { resolve: jest.Mock };
 
   beforeEach(async () => {
     jwtService = {
@@ -30,11 +32,14 @@ describe('RealtimeService', () => {
       }),
     };
 
+    resolver = { resolve: jest.fn().mockResolvedValue(undefined) };
+
     const module = await Test.createTestingModule({
       providers: [
         RealtimeService,
         { provide: JwtService, useValue: jwtService },
         { provide: ConfigService, useValue: configService },
+        { provide: EventOwnerService, useValue: resolver },
       ],
     }).compile();
 
@@ -224,5 +229,107 @@ describe('RealtimeService', () => {
         }),
       ).not.toThrow();
     });
+  });
+
+  describe('aislamiento entre tenants', () => {
+    const connect = (rol: UserRole, tenantId: string | null) => {
+      const received: unknown[] = [];
+      service
+        .createConnection(`${rol}-${tenantId}`, {
+          sub: 'u',
+          email: 'e',
+          rol,
+          tenantId,
+        })
+        .subscribe((event) => received.push(event));
+      return received;
+    };
+    let uno: unknown[];
+    let dos: unknown[];
+    let huerfano: unknown[];
+    let admin: unknown[];
+
+    beforeEach(() => {
+      uno = connect(UserRole.USER, 'tenant-1');
+      dos = connect(UserRole.ADMIN, 'tenant-2');
+      huerfano = connect(UserRole.USER, null);
+      admin = connect(UserRole.SUPERADMIN, null);
+    });
+
+    const payload = {
+      claveAcceso: 'c',
+      estado: 'E',
+      tipoComprobante: '01',
+      emisorRuc: 'r',
+      error: 'secreto',
+    };
+    const base = { claveAcceso: 'c', estado: 'E', tipoComprobante: '01' };
+    const comprobantes = [
+      ['autorizado', 'handleComprobanteAutorizado', base],
+      ['rechazado', 'handleComprobanteRechazado', base],
+      ['creado', 'handleComprobanteCreado', base],
+      ['anulado', 'handleComprobanteAnulado', { claveAcceso: 'c' }],
+      [
+        'persistencia_fallida',
+        'handleComprobantePersistenciaFallida',
+        { claveAcceso: 'c', tipoComprobante: '01', emisorRuc: 'r' },
+      ],
+    ] as const;
+
+    it.each(comprobantes)(
+      'comprobante.%s llega solo a su tenant y a SUPERADMIN',
+      async (nombre, handler, data) => {
+        resolver.resolve.mockResolvedValue({
+          emisorId: 'e-1',
+          tenantId: 'tenant-1',
+        });
+
+        await service[handler](payload);
+
+        const event = { event: `comprobante.${nombre}`, data };
+        expect(resolver.resolve).toHaveBeenCalledWith(payload);
+        expect(uno).toEqual([event]);
+        expect(admin).toEqual([event]);
+        expect(dos).toEqual([]);
+        expect(huerfano).toEqual([]);
+      },
+    );
+
+    it.each(comprobantes)(
+      'comprobante.%s sin dueño solo llega a SUPERADMIN',
+      async (_nombre, handler) => {
+        for (const owner of [undefined, { emisorId: 'e', tenantId: null }]) {
+          resolver.resolve.mockResolvedValueOnce(owner);
+          await service[handler]({ ...payload, tenantId: 'tenant-1' });
+        }
+
+        expect(admin).toHaveLength(2);
+        expect([...uno, ...dos, ...huerfano]).toEqual([]);
+      },
+    );
+
+    it.each(['handleCertificadoSubido', 'handleCertificadoEliminado'] as const)(
+      '%s usa el tenant del evento y sin él solo llega a SUPERADMIN',
+      (handler) => {
+        service[handler]({ fileName: 'a', tenantId: 'tenant-2' });
+        service[handler]({ fileName: 'b', tenantId: null });
+        service[handler]({ fileName: 'c' });
+
+        expect(dos).toHaveLength(1);
+        expect(admin).toHaveLength(3);
+        expect([...uno, ...huerfano]).toEqual([]);
+      },
+    );
+
+    it.each(['handlePlantillaCreada', 'handlePlantillaEliminada'] as const)(
+      '%s llega a todos',
+      (handler) => {
+        service[handler]({ id: 'report' });
+
+        for (const received of [uno, dos, huerfano, admin]) {
+          expect(received).toHaveLength(1);
+        }
+      },
+    );
   });
 });

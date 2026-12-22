@@ -9,6 +9,7 @@ import {
   Query,
   Logger,
   NotFoundException,
+  ForbiddenException,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import {
@@ -129,6 +130,12 @@ export class WebhooksController {
     @Body() dto: CreateWebhookDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<WebhookResponseDto> {
+    // Sin tenant el webhook es global y recibe los eventos de todos
+    if (user.rol !== UserRole.SUPERADMIN && !user.tenantId) {
+      throw new ForbiddenException(
+        'Solo SUPERADMIN puede crear webhooks sin tenant',
+      );
+    }
     // Si se especifica emisorId, validar acceso tenant
     if (dto.emisorId) {
       await this.emisoresService.validateEmisorAccess(dto.emisorId, user);

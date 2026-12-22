@@ -1,5 +1,13 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { EventOwnerRepository } from '../../src/common/events/event-owner.repository';
+import { EventOwnerService } from '../../src/common/events/event-owner.service';
 import { DatabaseService } from '../../src/database';
+import { UserRole } from '../../src/modules/auth/dto/auth.dto';
+import type { EmisoresService } from '../../src/modules/emisores/emisores.service';
+import { WebhooksController } from '../../src/modules/webhooks/webhooks.controller';
 import { WebhooksRepository } from '../../src/modules/webhooks/webhooks.repository';
+import { WebhooksService } from '../../src/modules/webhooks/webhooks.service';
 import { connectTestDatabase } from './connect';
 
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
@@ -113,18 +121,123 @@ describe('WebhooksRepository', () => {
     ).rejects.toMatchObject({ code: '23502' });
   });
 
-  it('encuentra solo los activos suscritos al evento y al emisor', async () => {
-    const urls = async (evento: string, emisorId?: string) =>
-      (await repository.findSubscribed(evento, emisorId))
+  it('encuentra solo los activos suscritos que pueden ver al dueño', async () => {
+    await db.query(
+      `INSERT INTO webhook_configs
+        (tenant_id, emisor_id, nombre, url, eventos, secreto) VALUES
+        (NULL, NULL, 'global', 'http://global', '{comprobante.autorizado}', 's'),
+        (NULL, '${id(1)}', 'global-1', 'http://global-1', '{comprobante.autorizado}', 's'),
+        ('${id(2)}', NULL, 'dos', 'http://dos', '{comprobante.autorizado}', 's'),
+        ('${id(2)}', '${id(1)}', 'ajeno', 'http://ajeno', '{comprobante.autorizado}', 's')`,
+    );
+    const urls = async (
+      evento: string,
+      owner?: { emisorId: string; tenantId: string | null },
+    ) =>
+      (await repository.findSubscribed(evento, owner))
         .map((row) => row.url)
         .sort();
 
-    expect(await urls('comprobante.autorizado', id(1))).toEqual([
-      'http://a',
-      'http://b',
-    ]);
-    expect(await urls('comprobante.anulado')).toEqual(['http://b']);
+    expect(
+      await urls('comprobante.autorizado', {
+        emisorId: id(1),
+        tenantId: id(1),
+      }),
+    ).toEqual(['http://a', 'http://b', 'http://global', 'http://global-1']);
+    expect(
+      await urls('comprobante.autorizado', {
+        emisorId: id(2),
+        tenantId: id(2),
+      }),
+    ).toEqual(['http://c', 'http://dos', 'http://global']);
+    expect(
+      await urls('comprobante.autorizado', {
+        emisorId: id(1),
+        tenantId: null,
+      }),
+    ).toEqual(['http://global', 'http://global-1']);
+    expect(await urls('comprobante.autorizado')).toEqual(['http://global']);
     expect(await urls('comprobante')).toEqual([]);
+  });
+
+  describe('aislamiento entre tenants', () => {
+    const add = jest.fn<void, [string, { url: string }]>();
+    let service: WebhooksService;
+
+    beforeEach(async () => {
+      add.mockReset();
+      service = new WebhooksService(
+        repository,
+        new EventOwnerService(new EventOwnerRepository(db)),
+        { add } as unknown as Queue,
+      );
+      await db.query(
+        `INSERT INTO webhook_configs
+          (tenant_id, emisor_id, nombre, url, eventos, secreto) VALUES
+          (NULL, NULL, 'global', 'http://global', '{comprobante.autorizado}', 's')`,
+      );
+    });
+
+    const delivered = () => add.mock.calls.map(([, job]) => job.url).sort();
+
+    it('el evento de un tenant no llega a otro, con o sin emisor', async () => {
+      // 'b' (tenant 1) no nombra emisor; 'c' (tenant 2) sí.
+      await service.handleComprobanteAutorizado({ emisorId: id(2) });
+      expect(delivered()).toEqual(['http://c', 'http://global']);
+
+      add.mockReset();
+      await service.handleComprobanteAutorizado({ emisorId: id(1) });
+      expect(delivered()).toEqual(['http://a', 'http://b', 'http://global']);
+    });
+
+    it('resuelve el dueño de un evento que solo trae el RUC', async () => {
+      await service.handleComprobanteAutorizado({
+        emisorRuc: '0000000000002',
+      });
+      expect(delivered()).toEqual(['http://c', 'http://global']);
+    });
+
+    it('sin dueño conocido solo llega a los globales sin emisor', async () => {
+      await service.handleComprobanteAutorizado({ claveAcceso: 'x' });
+      expect(delivered()).toEqual(['http://global']);
+    });
+
+    const dto = {
+      nombre: 'n',
+      url: 'http://n',
+      eventos: ['comprobante.autorizado' as const],
+    };
+    const total = async () =>
+      (await db.queryOne<{ n: number }>(
+        'SELECT count(*)::int AS n FROM webhook_configs',
+      ))!.n;
+    const controller = () =>
+      new WebhooksController(service, {} as EmisoresService);
+    const user = (rol: UserRole) => ({
+      sub: 'u',
+      email: 'u@x',
+      rol,
+      tenantId: null,
+    });
+
+    it('sin tenant, quien no es SUPERADMIN recibe 403 y no se guarda', async () => {
+      const before = await total();
+      for (const rol of [UserRole.ADMIN, UserRole.USER]) {
+        await expect(
+          controller().create(dto, user(rol)),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      }
+      expect(await total()).toBe(before);
+    });
+
+    it('SUPERADMIN sin tenant crea un webhook global', async () => {
+      const before = await total();
+      const created = await controller().create(dto, user(UserRole.SUPERADMIN));
+      expect(await repository.findOwner(created.id)).toEqual({
+        tenant_id: null,
+      });
+      expect(await total()).toBe(before + 1);
+    });
   });
 
   it('guarda el payload tal cual y pagina los logs del webhook', async () => {

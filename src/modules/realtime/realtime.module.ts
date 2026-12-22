@@ -3,9 +3,11 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RealtimeService } from './realtime.service';
 import { RealtimeController } from './realtime.controller';
+import { EventOwnerModule } from '../../common/events/event-owner.module';
 
 @Module({
   imports: [
+    EventOwnerModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({

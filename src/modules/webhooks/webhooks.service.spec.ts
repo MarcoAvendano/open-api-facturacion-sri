@@ -3,12 +3,15 @@ import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { WebhooksService } from './webhooks.service';
 import { WebhooksRepository } from './webhooks.repository';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 import { CreateWebhookDto, UpdateWebhookDto } from './dto';
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
   let repository: Record<keyof WebhooksRepository, jest.Mock>;
   let webhookQueue: { add: jest.Mock };
+  let resolver: { resolve: jest.Mock };
+  const owner = { emisorId: 'emisor-uuid-1', tenantId: 'tenant-uuid-1' };
 
   const mockWebhookRow = {
     id: 'wh-uuid-1',
@@ -42,6 +45,8 @@ describe('WebhooksService', () => {
   beforeEach(async () => {
     webhookQueue = { add: jest.fn().mockResolvedValue({ id: 'job-1' }) };
 
+    resolver = { resolve: jest.fn().mockResolvedValue(owner) };
+
     const module = await Test.createTestingModule({
       providers: [
         WebhooksService,
@@ -58,6 +63,7 @@ describe('WebhooksService', () => {
             findLogs: jest.fn(),
           },
         },
+        { provide: EventOwnerService, useValue: resolver },
         {
           provide: getQueueToken('webhook-dispatch'),
           useValue: webhookQueue,
@@ -474,9 +480,13 @@ describe('WebhooksService', () => {
         'emisor-uuid-1',
       );
 
+      expect(resolver.resolve).toHaveBeenCalledWith({
+        data: 'test',
+        emisorId: 'emisor-uuid-1',
+      });
       expect(repository.findSubscribed).toHaveBeenCalledWith(
         'comprobante.autorizado',
-        'emisor-uuid-1',
+        owner,
       );
     });
   });

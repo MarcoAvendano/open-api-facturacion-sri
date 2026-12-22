@@ -12,6 +12,7 @@ import type {
   WebhookConfigsUpdate,
 } from '../../database/schema';
 import { WebhooksRepository, type WebhookLog } from './webhooks.repository';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 import {
   CreateWebhookDto,
   UpdateWebhookDto,
@@ -27,6 +28,7 @@ export class WebhooksService {
 
   constructor(
     private readonly repository: WebhooksRepository,
+    private readonly eventOwner: EventOwnerService,
     @InjectQueue('webhook-dispatch') private readonly webhookQueue: Queue,
   ) {}
 
@@ -226,8 +228,12 @@ export class WebhooksService {
     payload: Record<string, unknown>,
     emisorId?: string,
   ): Promise<void> {
-    // Buscar webhooks suscritos a este evento
-    const configs = await this.repository.findSubscribed(evento, emisorId);
+    // Solo se entrega a quien pueda ver al dueño del evento
+    const owner = await this.eventOwner.resolve({
+      ...payload,
+      emisorId: emisorId ?? payload.emisorId,
+    });
+    const configs = await this.repository.findSubscribed(evento, owner);
 
     if (configs.length === 0) {
       return; // No hay webhooks suscritos

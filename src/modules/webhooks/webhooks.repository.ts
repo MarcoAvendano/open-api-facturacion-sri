@@ -20,6 +20,7 @@ import {
   type WebhookLogsInsert,
   type WebhookLogsSelect,
 } from '../../database/schema';
+import type { EventOwner } from '../../common/events/event-owner.repository';
 
 export type WebhookSuscrito = Pick<
   WebhookConfigsSelect,
@@ -75,11 +76,18 @@ export class WebhooksRepository {
     return rows[0];
   }
 
-  /** Activos suscritos al evento; con emisor, también los que no tienen uno. */
+  /**
+   * Activos suscritos al evento que pueden verlo: los del tenant dueño y los
+   * globales (sin tenant), sin emisor o con el del evento. Sin dueño conocido,
+   * solo los globales sin emisor.
+   */
   async findSubscribed(
     evento: string,
-    emisorId?: string,
+    owner?: EventOwner,
   ): Promise<WebhookSuscrito[]> {
+    const sinTenant = isNull(webhook_configs.tenant_id);
+    const sinEmisor = isNull(webhook_configs.emisor_id);
+
     return this.db.orm
       .select({
         id: webhook_configs.id,
@@ -92,12 +100,12 @@ export class WebhooksRepository {
         and(
           eq(webhook_configs.activo, true),
           sql`${evento} = any(${webhook_configs.eventos})`,
-          emisorId
-            ? or(
-                isNull(webhook_configs.emisor_id),
-                eq(webhook_configs.emisor_id, emisorId),
-              )
-            : undefined,
+          owner?.tenantId
+            ? or(sinTenant, eq(webhook_configs.tenant_id, owner.tenantId))
+            : sinTenant,
+          owner
+            ? or(sinEmisor, eq(webhook_configs.emisor_id, owner.emisorId))
+            : sinEmisor,
         ),
       );
   }
