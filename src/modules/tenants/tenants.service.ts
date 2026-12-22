@@ -7,7 +7,8 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DatabaseService } from '../../database/database.service';
+import type { TenantsSelect, TenantsUpdate } from '../../database/schema';
+import { TenantsRepository } from './tenants.repository';
 import {
   CreateTenantDto,
   UpdateTenantDto,
@@ -22,46 +23,24 @@ export class TenantsService {
   private readonly logger = new Logger(TenantsService.name);
 
   constructor(
-    private readonly db: DatabaseService,
+    private readonly repository: TenantsRepository,
     private readonly configService: ConfigService,
   ) {}
 
   async findAll(query: QueryTenantsDto): Promise<PaginatedTenantsResponseDto> {
     const limit = query.limit ?? 20;
-    const cursor = query.cursor;
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
+    // Una fila de más indica si hay otra página
+    const result = await this.repository.findMany({
+      cursor: query.cursor,
+      plan: query.plan,
+      estado: query.estado,
+      limit: limit + 1,
+    });
 
-    if (cursor) {
-      conditions.push(`t.id > $${params.push(cursor)}`);
-    }
-
-    if (query.plan) {
-      conditions.push(`t.plan = $${params.push(query.plan)}`);
-    }
-
-    if (query.estado) {
-      conditions.push(`t.estado = $${params.push(query.estado)}`);
-    }
-
-    const whereClause = conditions.length
-      ? `WHERE ${conditions.join(' AND ')}`
-      : '';
-
-    const result = await this.db.query(
-      `SELECT t.id, t.nombre, t.plan, t.estado, t.created_at, t.updated_at,
-              (SELECT COUNT(*) FROM emisores e WHERE e.tenant_id = t.id) as emisores_count
-       FROM tenants t
-       ${whereClause}
-       ORDER BY t.id ASC
-       LIMIT $${params.push(limit + 1)}`,
-      params,
-    );
-
-    const hasMore = result.rows.length > limit;
-    const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const nextCursor = hasMore ? (rows[rows.length - 1].id as string) : null;
+    const hasMore = result.length > limit;
+    const rows = hasMore ? result.slice(0, limit) : result;
+    const nextCursor = hasMore ? rows[rows.length - 1].id : null;
 
     return {
       data: rows.map((row) => this.mapToResponse(row)),
@@ -71,19 +50,13 @@ export class TenantsService {
   }
 
   async findOne(id: string): Promise<TenantResponseDto> {
-    const result = await this.db.query(
-      `SELECT t.id, t.nombre, t.plan, t.estado, t.created_at, t.updated_at,
-              (SELECT COUNT(*) FROM emisores e WHERE e.tenant_id = t.id) as emisores_count
-       FROM tenants t
-       WHERE t.id = $1`,
-      [id],
-    );
+    const tenant = await this.repository.findById(id);
 
-    if (result.rows.length === 0) {
+    if (!tenant) {
       throw new NotFoundException(`Tenant con ID ${id} no encontrado`);
     }
 
-    return this.mapToResponse(result.rows[0]);
+    return this.mapToResponse(tenant);
   }
 
   async create(dto: CreateTenantDto): Promise<TenantResponseDto> {
@@ -95,53 +68,33 @@ export class TenantsService {
       );
     }
 
-    const result = await this.db.query(
-      `INSERT INTO tenants (nombre, plan, estado)
-       VALUES ($1, $2, $3)
-       RETURNING id, nombre, plan, estado, created_at, updated_at`,
-      [dto.nombre, dto.plan ?? planDefault, TenantEstado.ACTIVO],
-    );
+    const tenant = await this.repository.create({
+      nombre: dto.nombre,
+      plan: dto.plan ?? planDefault,
+      estado: TenantEstado.ACTIVO,
+    });
 
     this.logger.log(`Tenant creado: ${dto.nombre}`);
-    return this.mapToResponse(result.rows[0]);
+    return this.mapToResponse(tenant);
   }
 
   async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
     await this.findOne(id);
 
-    const updates: string[] = [];
-    const values: unknown[] = [];
-    let paramIndex = 1;
+    const changes: TenantsUpdate = {
+      nombre: dto.nombre,
+      plan: dto.plan,
+      estado: dto.estado,
+    };
 
-    if (dto.nombre !== undefined) {
-      updates.push(`nombre = $${paramIndex++}`);
-      values.push(dto.nombre);
-    }
-    if (dto.plan !== undefined) {
-      updates.push(`plan = $${paramIndex++}`);
-      values.push(dto.plan);
-    }
-    if (dto.estado !== undefined) {
-      updates.push(`estado = $${paramIndex++}`);
-      values.push(dto.estado);
-    }
-
-    if (updates.length === 0) {
+    if (Object.values(changes).every((value) => value === undefined)) {
       return this.findOne(id);
     }
 
-    updates.push(`updated_at = NOW()`);
-    values.push(id);
-
-    const result = await this.db.query(
-      `UPDATE tenants SET ${updates.join(', ')}
-       WHERE id = $${paramIndex}
-       RETURNING id`,
-      values,
-    );
+    await this.repository.update(id, changes);
 
     this.logger.log(`Tenant actualizado: ${id}`);
-    return this.findOne(result.rows[0].id);
+    return this.findOne(id);
   }
 
   async delete(id: string): Promise<TenantResponseDto> {
@@ -174,25 +127,23 @@ export class TenantsService {
       );
     }
 
-    await this.db.query(
-      `UPDATE tenants SET estado = 'INACTIVO', updated_at = NOW()
-       WHERE id = $1`,
-      [id],
-    );
+    await this.repository.update(id, { estado: TenantEstado.INACTIVO });
 
     this.logger.log(`Tenant inactivado: ${id}`);
     return this.findOne(id);
   }
 
-  private mapToResponse(row: Record<string, unknown>): TenantResponseDto {
+  private mapToResponse(
+    row: TenantsSelect & { emisores_count?: number },
+  ): TenantResponseDto {
     return {
-      id: row.id as string,
-      nombre: row.nombre as string,
+      id: row.id,
+      nombre: row.nombre,
       plan: row.plan as string,
       estado: row.estado as string,
-      createdAt: (row.created_at as Date)?.toISOString(),
-      updatedAt: (row.updated_at as Date)?.toISOString(),
-      emisoresCount: Number(row.emisores_count) || 0,
+      createdAt: row.created_at?.toISOString() as string,
+      updatedAt: row.updated_at?.toISOString() as string,
+      emisoresCount: row.emisores_count ?? 0,
     };
   }
 }

@@ -20,7 +20,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T2 (S1-S5) Foundation: dependencies, 30-table schema, `orm`, real-Postgres test harness. Inline.
 - [x] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
 - [x] T3b (S8) `<Tabla>Select`, `<Tabla>Insert`, `<Tabla>Update` types for the 30 tables. Inline.
-- [ ] T4 `tenants` and `catalogos` (admin and validator).
+- [x] T4 `tenants` and `catalogos` (admin and validator).
 - [ ] T5 `webhooks` and `audit`.
 - [ ] T6 `emisores`, `certificate`, `xml-signer`.
 - [ ] T7 (S6) `puntos-emision`.
@@ -42,3 +42,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L10 Rules for T4-T10: do not use `orm.execute()` for rows with dates (it returns strings). Before T7, make transactions log slow and failed queries, and confirm whether a failed `BEGIN` leaks the client in Drizzle 0.45.4.
 - L11 (user): "1. ok el patron, pero es necesario crear helpers de select, insert y update por cada tabla para luego importar el tipo en repositorios o donde se necesite. 2. ok divide"
 - L12 The base commit was split; the final tree is unchanged and `backup/drizzle-before-split` keeps the old history (hashes in L8 belong to it). `e1041a9` is exactly Prettier's output. `14ac494` swaps lockfiles and was checked by building and starting the Docker image. `14ac494..4934d00` passed native review; its only open doubt (Redis healthcheck without a password) was executed and reports healthy.
+- L13 T4: `TenantsRepository`, `CatalogosRepository` (admin) and `CatalogosVigentesRepository` (validator, in `sri`). Evidence: `test:db` 28/28; 59 service calls (20 of them errors) gave identical output on the previous and new code; unit suites match L3; the full app boots and serves tenants and catalogos. `pgInput` sends text dates and numbers untouched, so PostgreSQL still rejects invalid dates; reuse it for `sri` writes.

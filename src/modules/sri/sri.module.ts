@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
 import { SriController } from './sri.controller';
+import { CatalogosVigentesRepository } from './catalogos-vigentes.repository';
 import { CatalogosController } from './catalogos.controller';
 import { SriService } from './sri.service';
 import {
@@ -53,6 +54,7 @@ import { RideService } from './services/ride.service';
     SriSoapClient,
     IdentificacionValidatorService,
     CatalogoValidatorService,
+    CatalogosVigentesRepository,
     SriEmisionProcessor,
     RideService,
   ],

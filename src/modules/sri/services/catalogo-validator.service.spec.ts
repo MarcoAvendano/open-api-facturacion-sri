@@ -1,10 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { CatalogoValidatorService } from './catalogo-validator.service';
-import { DatabaseService } from '../../../database/database.service';
+import { CatalogosVigentesRepository } from '../catalogos-vigentes.repository';
 
 describe('CatalogoValidatorService', () => {
   let service: CatalogoValidatorService;
-  let db: jest.Mocked<DatabaseService>;
+  let repository: jest.Mocked<CatalogosVigentesRepository>;
 
   // ── Mock data ─────────────────────────────────────────────────
 
@@ -90,46 +90,42 @@ describe('CatalogoValidatorService', () => {
     { codigo: '02', descripcion: 'Compra' },
   ];
 
-  function setupDbMock() {
-    db.query.mockImplementation(async (sql: string) => {
-      if (sql.includes('catalogo_tarifas_impuesto')) {
-        return { rows: mockTarifasRows } as any;
-      }
-      if (sql.includes('catalogo_retenciones')) {
-        return { rows: mockRetencionesRows } as any;
-      }
-      if (sql.includes('catalogo_formas_pago')) {
-        return { rows: mockFormasPagoRows } as any;
-      }
-      if (sql.includes('catalogo_tipos_identificacion')) {
-        return { rows: mockTiposIdentRows } as any;
-      }
-      if (sql.includes('catalogo_documentos_sustento')) {
-        return { rows: mockDocsSustentoRows } as any;
-      }
-      if (sql.includes('catalogo_motivos_traslado')) {
-        return { rows: mockMotivosTrasladoRows } as any;
-      }
-      return { rows: [] } as any;
-    });
+  function setupRepositoryMock() {
+    repository.findTarifas.mockResolvedValue(mockTarifasRows);
+    repository.findRetenciones.mockResolvedValue(mockRetencionesRows);
+    repository.findFormasPago.mockResolvedValue(mockFormasPagoRows);
+    repository.findTiposIdentificacion.mockResolvedValue(mockTiposIdentRows);
+    repository.findDocumentosSustento.mockResolvedValue(mockDocsSustentoRows);
+    repository.findMotivosTraslado.mockResolvedValue(mockMotivosTrasladoRows);
   }
+
+  const countQueries = () =>
+    Object.values(repository).reduce(
+      (total, method: jest.Mock) => total + method.mock.calls.length,
+      0,
+    );
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         CatalogoValidatorService,
         {
-          provide: DatabaseService,
+          provide: CatalogosVigentesRepository,
           useValue: {
-            query: jest.fn(),
+            findTarifas: jest.fn(),
+            findRetenciones: jest.fn(),
+            findFormasPago: jest.fn(),
+            findTiposIdentificacion: jest.fn(),
+            findDocumentosSustento: jest.fn(),
+            findMotivosTraslado: jest.fn(),
           },
         },
       ],
     }).compile();
 
     service = moduleRef.get<CatalogoValidatorService>(CatalogoValidatorService);
-    db = moduleRef.get(DatabaseService);
-    setupDbMock();
+    repository = moduleRef.get(CatalogosVigentesRepository);
+    setupRepositoryMock();
   });
 
   afterEach(() => {
@@ -419,16 +415,16 @@ describe('CatalogoValidatorService', () => {
       await service.validateImpuesto('2', '2');
 
       // loadCache hace 6 queries por carga
-      const totalQueries = db.query.mock.calls.length;
+      const totalQueries = countQueries();
       expect(totalQueries).toBe(6);
     });
 
     it('debe recargar cache despues de forceRefreshCache', async () => {
       await service.validateImpuesto('2', '2');
-      const queriesAfterFirst = db.query.mock.calls.length;
+      const queriesAfterFirst = countQueries();
 
       await service.forceRefreshCache();
-      const queriesAfterRefresh = db.query.mock.calls.length;
+      const queriesAfterRefresh = countQueries();
 
       expect(queriesAfterRefresh).toBe(queriesAfterFirst + 6);
     });
@@ -439,7 +435,7 @@ describe('CatalogoValidatorService', () => {
       await service.validateRetencion('RENTA', '312');
       await service.validateTipoIdentificacion('04');
 
-      const totalQueries = db.query.mock.calls.length;
+      const totalQueries = countQueries();
       expect(totalQueries).toBe(6);
     });
   });
@@ -448,7 +444,9 @@ describe('CatalogoValidatorService', () => {
 
   describe('loadCache error handling', () => {
     it('debe propagar error cuando la BD falla', async () => {
-      db.query.mockRejectedValueOnce(new Error('DB connection failed'));
+      repository.findTarifas.mockRejectedValueOnce(
+        new Error('DB connection failed'),
+      );
 
       await expect(service.validateImpuesto('2', '2')).rejects.toThrow(
         'DB connection failed',
