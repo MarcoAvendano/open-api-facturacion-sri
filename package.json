@@ -46,7 +46,8 @@
     "docker:logs": "docker compose logs -f",
     "docker:dev": "docker compose -f docker-compose.yml up --build",
     "docker:tag": "docker tag open-api-facturacion-sri angelobarzola/open-api-facturacion-sri:latest",
-    "docker:push": "pnpm run docker:build && docker tag open-api-facturacion-sri angelobarzola/open-api-facturacion-sri:latest && docker push angelobarzola/open-api-facturacion-sri:latest"
+    "docker:push": "pnpm run docker:build && docker tag open-api-facturacion-sri angelobarzola/open-api-facturacion-sri:latest && docker push angelobarzola/open-api-facturacion-sri:latest",
+    "test:db": "jest --config ./test/jest-db.json"
   },
   "dependencies": {
     "@nestjs/axios": "^4.0.1",
@@ -77,6 +78,7 @@
     "class-validator": "^0.14.3",
     "cross-env": "^10.1.0",
     "decimal.js": "^10.6.0",
+    "drizzle-orm": "0.45.4",
     "form-data": "^4.0.5",
     "helmet": "^8.1.0",
     "ioredis": "^5.10.1",

@@ -1,0 +1,36 @@
+# Drizzle repositories migration
+
+Move every raw SQL call into one typed repository per module, on Drizzle ORM over the existing `pg` pool.
+Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate the pattern; then migrate module by module.
+
+## Specs
+
+- S1: "refactorizar las consultas a la base a traves del sevicio repository para usar drizzle orm y hacer typesafe las consultas". Path: Controller -> Service -> `<module>.repository.ts` -> `DatabaseService.orm` -> same pool. Repositories hold data access only; HTTP errors, bcrypt and business rules stay in services.
+- S2: "migrar modularmente": Drizzle and `query()` coexist on one pool until T9; each module can be migrated and reverted alone.
+- S3: Behavior is unchanged: response shapes, `snake_case` rows, `numeric` as string, timestamps as `Date`, 503 when there is no pool, slow-query logging.
+- S4: `database/init.sql` stays the source of truth; the Drizzle schema is generated from it. No drizzle-kit migrations.
+- S5: `error.code` checks keep working although Drizzle wraps errors (`error.cause.code`).
+- S6: Sequential upsert stays atomic; mixed transactions share one `PoolClient`.
+- S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
+
+## Tasks
+
+- [x] T1 (S7) Commit pending work as the base. Inline.
+- [x] T2 (S1-S5) Foundation: dependencies, 30-table schema, `orm`, real-Postgres test harness. Inline.
+- [ ] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
+- [ ] T4 `tenants` and `catalogos` (admin and validator).
+- [ ] T5 `webhooks` and `audit`.
+- [ ] T6 `emisores`, `certificate`, `xml-signer`.
+- [ ] T7 (S6) `puntos-emision`.
+- [ ] T8 (S5) `sri` reads.
+- [ ] T9 (S6) `sri` writes and loose SQL in its services.
+- [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
+
+## Log
+
+- L1 (user): "vamos a trabajar en refactorizar las consultas a la base a traves del sevicio repository para usar drizzle orm y hacer typesafe las consultas, crea un plan para migrar modularmente"
+- L2 (user, after the plan): "ok, comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo"
+- L3 Baseline before the migration: 37 spec files pass, 8 fail: auth.controller, factura.service.emitir, guia-remision, nota-credito, nota-debito, retencion, sri-controller-consultas, sri-controller-emitir. ESLint reports 2021 existing problems.
+- L4 To check in T9: `sri-repository` writes to `destinatarios_guia`, `detalles_guia` and `impuestos_doc_sustento`, which `init.sql` does not create.
+- L5 T2: the schema was generated once with `drizzle-kit pull` and hand-fixed (`bytea`, array default). `drizzle-kit` is not kept as a dependency; `pnpm run test:db` compares the schema with `init.sql` instead.
+- L6 T2 decisions: `DrizzleQueryError` puts SQL and params in `message`, and `AllExceptionsFilter` returns `message` to the client, so `drizzle-errors.ts` rethrows the native `pg` error (also satisfies S5). `date` columns use `localDate` because `pg` reads them at local midnight and Drizzle at UTC.

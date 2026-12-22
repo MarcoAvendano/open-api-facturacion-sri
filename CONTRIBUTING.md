@@ -263,12 +263,25 @@ pnpm run test:watch
 
 # Tests end-to-end
 pnpm run test:e2e
+
+# Tests de repositories contra PostgreSQL real
+docker run -d --name sri-test-db -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:17-alpine
+TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres pnpm run test:db
 ```
+
+`test:db` crea una base temporal con `database/init.sql` y la elimina al terminar.
+
+### Acceso a la base de datos
+
+- Cada módulo concentra sus consultas en `<modulo>.repository.ts`, con Drizzle a través de `DatabaseService.orm`. Los servicios no usan SQL.
+- El repository solo accede a datos: las reglas de negocio y las excepciones HTTP van en el servicio.
+- `database/init.sql` es la fuente de verdad. Al cambiar una columna, actualiza también `src/database/schema.ts`; `test:db` falla si difieren.
 
 ### Dónde escribir tests
 
 - Tests **unitarios** de servicios: junto al servicio como `*.spec.ts`
   - Ejemplo: `src/modules/sri/services/clave-acceso.service.spec.ts`
+- Tests de **repositories**: en `test/db/` como `*.db-spec.ts`
 - Tests **E2E**: en la carpeta `test/`
 
 ### Qué debe tener un buen test

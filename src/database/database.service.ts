@@ -8,10 +8,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { unwrapDrizzleErrors } from './drizzle-errors';
+import * as schema from './schema';
+
+export type Orm = NodePgDatabase<typeof schema>;
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private pool: Pool | undefined;
+  private drizzleDb: Orm | undefined;
   private readonly logger = new Logger(DatabaseService.name);
 
   // Regex para validar identificadores SQL (tablas, columnas)
@@ -51,6 +57,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         );
       });
 
+      this.instrumentPool(this.pool);
+      unwrapDrizzleErrors();
+      this.drizzleDb = drizzle(this.pool, { schema });
+
       // Test connection
       const client = await this.pool.connect();
       this.logger.log(
@@ -64,6 +74,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         error,
       );
       this.pool = undefined;
+      this.drizzleDb = undefined;
     }
   }
 
@@ -88,47 +99,77 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Acceso tipado con Drizzle, sobre el mismo pool que query().
+   * Solo deben usarlo los repositories.
+   */
+  get orm(): Orm {
+    if (!this.drizzleDb) {
+      throw this.unavailable();
+    }
+    return this.drizzleDb;
+  }
+
+  private unavailable(): ServiceUnavailableException {
+    return new ServiceUnavailableException(
+      'La base de datos no está disponible. El pool de conexiones no fue inicializado correctamente. Verifica la variable DATABASE_URL y que PostgreSQL esté corriendo.',
+    );
+  }
+
+  /**
+   * Mide y registra toda consulta directa al pool, venga de query() o de Drizzle.
+   * Solo loguea operación y latencia — nunca el SQL crudo ni los valores.
+   */
+  private instrumentPool(pool: Pool): void {
+    const run = pool.query.bind(pool) as (
+      query: string | { text: string },
+      params?: unknown[],
+    ) => Promise<QueryResult>;
+
+    const timed = async (
+      query: string | { text: string },
+      params?: unknown[],
+    ): Promise<QueryResult> => {
+      const text = typeof query === 'string' ? query : query.text;
+      const operation = text.trim().split(/\s+/)[0].toUpperCase();
+      const slowQueryThreshold = this.configService.get<number>(
+        'DB_SLOW_QUERY_THRESHOLD_MS',
+        1000,
+      );
+      const start = Date.now();
+
+      try {
+        const result = await run(query, params);
+        const duration = Date.now() - start;
+        if (duration > slowQueryThreshold) {
+          this.logger.warn(`[DB] ⚠️ Query lento: ${operation} → ${duration}ms`);
+        } else {
+          this.logger.debug(`[DB] ${operation} → ${duration}ms`);
+        }
+        return result;
+      } catch (error) {
+        const duration = Date.now() - start;
+        this.logger.error(
+          `[DB] ❌ ${operation} falló en ${duration}ms: ${(error as Error).message}`,
+        );
+        throw error;
+      }
+    };
+
+    pool.query = timed as unknown as Pool['query'];
+  }
+
+  /**
    * Execute a query with parameters
    * Guard explícito si el pool no está inicializado
-   * Log seguro sin exponer SQL ni valores
    */
   async query<T extends QueryResultRow = any>(
     text: string,
     params?: any[],
   ): Promise<QueryResult<T>> {
-    // Guard explícito con mensaje claro
     if (!this.pool) {
-      throw new ServiceUnavailableException(
-        'La base de datos no está disponible. El pool de conexiones no fue inicializado correctamente. Verifica la variable DATABASE_URL y que PostgreSQL esté corriendo.',
-      );
+      throw this.unavailable();
     }
-
-    const start = Date.now();
-    const operation = text.trim().split(/\s+/)[0].toUpperCase();
-    const slowQueryThreshold = this.configService.get<number>(
-      'DB_SLOW_QUERY_THRESHOLD_MS',
-      1000,
-    );
-
-    try {
-      const result = await this.pool.query<T>(text, params);
-      const duration = Date.now() - start;
-
-      // Solo loguear operación y latencia — nunca el SQL crudo
-      if (duration > slowQueryThreshold) {
-        this.logger.warn(`[DB] ⚠️ Query lento: ${operation} → ${duration}ms`);
-      } else {
-        this.logger.debug(`[DB] ${operation} → ${duration}ms`);
-      }
-
-      return result;
-    } catch (error) {
-      const duration = Date.now() - start;
-      this.logger.error(
-        `[DB] ❌ ${operation} falló en ${duration}ms: ${(error as Error).message}`,
-      );
-      throw error;
-    }
+    return this.pool.query<T>(text, params);
   }
 
   /**

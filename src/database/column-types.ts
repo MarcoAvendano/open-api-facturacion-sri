@@ -1,0 +1,23 @@
+import { customType } from 'drizzle-orm/pg-core';
+
+export const bytea = customType<{ data: Buffer }>({
+  dataType: () => 'bytea',
+});
+
+/**
+ * Columna `date` leída como medianoche local, igual que el driver `pg`.
+ * El modo `date` de Drizzle usa medianoche UTC, lo que en America/Guayaquil
+ * mostraría el día anterior.
+ */
+export const localDate = customType<{ data: Date; driverData: string }>({
+  dataType: () => 'date',
+  fromDriver: (value) => {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  },
+  toDriver: (value) => {
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${value.getFullYear()}-${month}-${day}`;
+  },
+});
