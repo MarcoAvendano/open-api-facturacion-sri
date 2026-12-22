@@ -71,6 +71,22 @@ export class PuntosEmisionRepository {
     return rows.length > 0;
   }
 
+  async establecimientoExists(
+    emisorId: string,
+    codigo: string,
+  ): Promise<boolean> {
+    const rows = await this.db.orm
+      .select({ id: establecimientos.id })
+      .from(establecimientos)
+      .where(
+        and(
+          eq(establecimientos.emisor_id, emisorId),
+          eq(establecimientos.codigo, codigo),
+        ),
+      );
+    return rows.length > 0;
+  }
+
   async existsByCodigo(
     emisorId: string,
     establecimiento: string,

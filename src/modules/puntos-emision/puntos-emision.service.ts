@@ -103,11 +103,24 @@ export class PuntosEmisionService {
       );
     }
 
+    // La dirección aparece en los comprobantes: no se crea un establecimiento sin ella
+    if (
+      !dto.direccionEstablecimiento?.trim() &&
+      !(await this.repository.establecimientoExists(
+        emisorId,
+        dto.establecimiento,
+      ))
+    ) {
+      throw new BadRequestException(
+        `La dirección es obligatoria para crear el establecimiento ${dto.establecimiento}`,
+      );
+    }
+
     const { id, establecimientoCreado } =
       await this.repository.createConSecuenciales({
         emisorId,
         establecimiento: dto.establecimiento,
-        direccion: dto.direccionEstablecimiento || null,
+        direccion: dto.direccionEstablecimiento?.trim() || null,
         puntoEmision: dto.puntoEmision,
         descripcion: dto.descripcion || null,
         tiposComprobante: TIPOS_COMPROBANTE,

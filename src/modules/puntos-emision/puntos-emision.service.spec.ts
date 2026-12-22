@@ -54,6 +54,7 @@ describe('PuntosEmisionService', () => {
             findOne: jest.fn(),
             emisorExists: jest.fn(),
             existsByCodigo: jest.fn(),
+            establecimientoExists: jest.fn(),
             createConSecuenciales: jest.fn(),
             updateDireccion: jest.fn(),
             update: jest.fn(),
@@ -139,6 +140,7 @@ describe('PuntosEmisionService', () => {
     beforeEach(() => {
       repository.emisorExists.mockResolvedValue(true);
       repository.existsByCodigo.mockResolvedValue(false);
+      repository.establecimientoExists.mockResolvedValue(true);
       repository.createConSecuenciales.mockResolvedValue({
         id: 'pe-uuid-1',
         establecimientoCreado: false,
@@ -182,6 +184,25 @@ describe('PuntosEmisionService', () => {
         expect.objectContaining({ direccion: null, descripcion: null }),
       );
     });
+
+    it.each([undefined, '', '   '])(
+      'debe exigir la dirección (%j) si el establecimiento es nuevo',
+      async (direccionEstablecimiento) => {
+        repository.establecimientoExists.mockResolvedValueOnce(false);
+
+        await expect(
+          service.create('emisor-uuid-1', {
+            ...createDto,
+            direccionEstablecimiento,
+          }),
+        ).rejects.toThrow(
+          new BadRequestException(
+            'La dirección es obligatoria para crear el establecimiento 001',
+          ),
+        );
+        expect(repository.createConSecuenciales).not.toHaveBeenCalled();
+      },
+    );
 
     it('debe lanzar NotFoundException si el emisor no existe', async () => {
       repository.emisorExists.mockResolvedValueOnce(false);

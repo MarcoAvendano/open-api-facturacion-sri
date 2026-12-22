@@ -25,6 +25,12 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S19: A non-SUPERADMIN without a tenant cannot create an emisor: 403 and nothing is stored. A user with a tenant always creates in their own.
 - S20: Generated and uploaded files under `con_firma`, `others` and `documents` have an owner, taken from the authenticated user and encoded by the server as a file name prefix. Listing (totals and pagination included) and deleting work only on the owner's files; any other file answers as if it did not exist. SUPERADMIN sees all. Files without an owner prefix (created before this change) are only for SUPERADMIN. A user without a tenant owns only their own files. No upload or generation can overwrite an existing file or choose its owner.
 - S21: Those files are no longer served statically. `GET /pdfs/:type/:fileName` needs a valid, unexpired signature in the query, and every `fileUrl` the API returns carries one, so it opens without a header. The signature covers type, file name and expiry, and its key is derived from the JWT secret for this use only. Lifetime: `PDF_URL_TTL_SECONDS`, 86400 by default. A missing, wrong or expired signature answers 403, also when the file does not exist. `/images` stays public because Carbone reads it to embed images.
+- S22: Creating an emission point on an establishment that does not exist yet requires `direccionEstablecimiento` with some text; without it the answer is 400 and nothing is stored. On an existing establishment it stays optional. Updating it to an empty value is 400.
+- S23: The five emission specs (`factura.service.emitir`, `guia-remision`, `nota-credito`, `nota-debito`, `retencion`) pass and still assert what their names say. Production code changes only if a spec proves a real defect, reported apart.
+- S24: T8 moves every read of `src/modules/sri` to typed repositories; results, order, cache keys and cached shapes stay the same, and cached values from the previous version stay readable. Keyset pagination returns no duplicates and skips nothing when several rows share `created_at`.
+- S25: T9 moves every write. A comprobante, its details and its sequential are stored all or nothing in one transaction through `tx`; under concurrency sequentials stay unique and consecutive. Bulk inserts keep writing NULL, not the column default, for a field that is missing in only some rows. No `PoolClient` remains in `src/modules/sri`.
+- S26: One cancellation request takes one answer: with simultaneous answers exactly one succeeds, the others get the same 400 as an already answered request, and the request and the comprobante never contradict each other.
+- S27: Invalid ids on `/sri/anulaciones/:id` answer 400 without PostgreSQL text.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -41,8 +47,10 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T6d (S18, S19) Fix: cancellation and emisor creation access. Inline.
 - [x] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
 - [x] T7 (S6) `puntos-emision`.
-- [ ] T8 (S5) `sri` reads.
-- [ ] T9 (S6) `sri` writes and loose SQL in its services.
+- [x] T7b (S22) Address required for a new establishment. Inline.
+- [ ] T7c (S23) Repair the emission specs. Worker.
+- [ ] T8 (S24) (S5) `sri` reads.
+- [ ] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
 ## Log
@@ -87,3 +95,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L38 Native review of `22d9f30..a9eaa6a` (last file fixes and T7): approved, nothing on transactions. Its findings on logs and signed files are fixed: credentials are also hidden when the error message or stack repeats the URL.
 - L39 Independent verification of T7 (`a9eaa6a`): passed; 160 concurrent emissions gave unique, consecutive sequentials. It found an old defect in the shared function: a connection cut inside a transaction had no `error` listener and ended the whole process. Fixed, with the connection discarded after a cut or a failed `ROLLBACK`; the app was booted and survived a cut. `pgRowCount` also rejects a missing value. Not changed: creating different points at once on a new establishment answers 500 for some of them (unique violation), and `client.query` inside a transaction is not logged (T9 moves those to `tx`).
 - L40 Second verification of the lost connection fix (`cfaeaa2`): 300 transactions with 43 random cuts, no crash, no inconsistent rows and no leaked connection; emission sequentials still consecutive. Native review of `a9eaa6a..cfaeaa2`: approved. `puntos-emision` and `secuenciales` checked over HTTP on the booted app.
+- L41 (user): "haz la direccion obligatoria y luego sigue con los tests para luego implementar T8 y T9".
+- L42 Four of the five red specs fail because their `SriBaseService` mock lacks `injectProveedorRucInfoAdicional`; `factura.service.emitir` ends the process with an unhandled rejection ("Para preview, el secuencial es obligatorio").

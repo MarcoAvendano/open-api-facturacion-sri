@@ -134,6 +134,9 @@ describe('PuntosEmisionRepository', () => {
     expect(await repository.existsByCodigo(EMISOR_A, '001', '001')).toBe(true);
     expect(await repository.existsByCodigo(EMISOR_B, '001', '001')).toBe(false);
     expect(await repository.existsByCodigo(EMISOR_A, '001', '002')).toBe(false);
+    expect(await repository.establecimientoExists(EMISOR_A, '001')).toBe(true);
+    expect(await repository.establecimientoExists(EMISOR_A, '002')).toBe(false);
+    expect(await repository.establecimientoExists(EMISOR_B, '001')).toBe(false);
     expect(await repository.emisorExists(EMISOR_A)).toBe(true);
     expect(await repository.emisorExists(id(9))).toBe(false);
   });
