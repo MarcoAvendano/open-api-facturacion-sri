@@ -60,6 +60,12 @@ describe('TenantsRepository', () => {
     });
   });
 
+  it('un límite ausente falla en lugar de devolver todo', async () => {
+    await expect(
+      repository.findMany({ limit: undefined as unknown as number }),
+    ).rejects.toMatchObject({ code: '22P02' });
+  });
+
   it('actualiza solo los campos indicados del tenant indicado', async () => {
     const before = await repository.findMany({ limit: 10 });
     await repository.update(id(1), { nombre: 'Nuevo', plan: undefined });

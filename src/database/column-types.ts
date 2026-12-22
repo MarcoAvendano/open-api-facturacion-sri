@@ -40,4 +40,5 @@ export const pgInput = <Column>(
  * devolvería todas las filas; como parámetro, PostgreSQL lo rechaza.
  */
 export const pgRowCount = (value: number): number =>
-  pgInput<number>(value) as unknown as number;
+  // Un valor ausente también debe fallar: LIMIT NULL devuelve todo
+  pgInput<number>(value ?? NaN) as unknown as number;

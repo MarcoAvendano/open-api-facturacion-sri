@@ -220,6 +220,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     callback: (client: PoolClient, tx: OrmTx) => Promise<T>,
   ): Promise<T> {
     const client = await this.getClient();
+    let broken: Error | undefined;
+    // El pool solo escucha a las conexiones libres: si esta se corta y nadie
+    // atiende su `error`, Node termina el proceso
+    const onError = (error: Error) => {
+      broken = error;
+      this.logger.error(`[DB] ❌ Conexión perdida: ${error.message}`);
+    };
+    client.on('error', onError);
     const tx = drizzle(
       {
         query: this.timed(client.query.bind(client) as unknown as RunQuery),
@@ -236,14 +244,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       try {
         await client.query('ROLLBACK');
       } catch (rollbackError) {
-        // Conexión caída: el error que importa es el original
+        // El error que importa es el original
+        broken = rollbackError as Error;
         this.logger.error(
           `[DB] ❌ ROLLBACK falló: ${(rollbackError as Error).message}`,
         );
       }
       throw error;
     } finally {
-      client.release();
+      client.removeListener('error', onError);
+      // Con un error, el pool descarta la conexión en vez de reutilizarla
+      client.release(broken);
     }
   }
 

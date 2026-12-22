@@ -70,14 +70,78 @@ describe('DatabaseService.transaction', () => {
 
   it('si se corta la conexión informa el error original y el pool se recupera', async () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    // pg emite `error` en la conexión: sin listener, Node termina el proceso
     const attempt = db.transaction(async (client: PoolClient) => {
-      client.on('error', () => undefined);
       await client.query('SELECT pg_terminate_backend(pg_backend_pid())');
     });
 
     await expect(attempt).rejects.toMatchObject({ code: '57P01' });
     expect(error).toHaveBeenCalledWith(
       expect.stringMatching(/^\[DB\] ❌ ROLLBACK falló: /),
+    );
+    expect(await nombres()).toEqual([]);
+  });
+
+  it('atiende un corte entre consultas y no deja listeners en la conexión', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    let conexion!: PoolClient;
+    const antes = await db.transaction((client) => {
+      conexion = client;
+      return Promise.resolve(client.listenerCount('error'));
+    });
+    expect(conexion.listenerCount('error')).toBe(antes);
+
+    await db.transaction((client) => {
+      client.emit('error', new Error('corte'));
+      return Promise.resolve();
+    });
+    expect(error).toHaveBeenCalledWith('[DB] ❌ Conexión perdida: corte');
+    expect(await nombres()).toEqual([]);
+  });
+
+  it('descarta la conexión si ROLLBACK falla, para no reusar la transacción', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const pid = async () =>
+      (await db.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0].pid;
+    const antes = await pid();
+
+    await expect(
+      db.transaction((client) => {
+        jest
+          .spyOn(client, 'query')
+          .mockRejectedValueOnce(new Error('rollback') as never);
+        return Promise.reject(new Error('original'));
+      }),
+    ).rejects.toThrow('original');
+
+    expect(await pid()).not.toBe(antes);
+  });
+
+  it('un COMMIT fallido conserva el error y libera la conexión', async () => {
+    await db.query(
+      'CREATE TABLE IF NOT EXISTS dif (x int UNIQUE DEFERRABLE INITIALLY DEFERRED)',
+    );
+    await expect(
+      db.transaction((client) =>
+        client.query('INSERT INTO dif VALUES (1), (1)'),
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+    expect((await db.query('SELECT * FROM dif')).rows).toEqual([]);
+  });
+
+  it('transacciones fallidas a la vez no pierden conexiones ni errores', async () => {
+    const errores = Array.from({ length: 40 }, (_, i) => new Error(String(i)));
+    const results = await Promise.allSettled(
+      errores.map((error) =>
+        db.transaction(async (_client, tx) => {
+          await tx.insert(tenants).values({ nombre: error.message });
+          throw error;
+        }),
+      ),
+    );
+    results.forEach((result, i) =>
+      expect((result as PromiseRejectedResult).reason).toBe(errores[i]),
     );
     expect(await nombres()).toEqual([]);
   });
