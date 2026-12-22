@@ -1,5 +1,6 @@
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { INestApplication } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -240,5 +241,29 @@ describe('Acceso a la anulación de comprobantes', () => {
       [CLAVES.b]: 'PENDIENTE',
       [CLAVES.sinTenant]: 'ANULADO',
     });
+  });
+
+  it.each(ajenos)(
+    'las llamadas de %s sobre %s no emiten eventos',
+    async (who, key) => {
+      const emit = jest.spyOn(app.get(EventEmitter2), 'emit');
+      emit.mockClear();
+      await http()
+        .patch(`/sri/comprobantes/${CLAVES[key]}/anular`)
+        .set('x-user', who)
+        .expect(403);
+      await responder(who, SOLICITUDES[key]).expect(400);
+      expect(emit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('con un RUC compartido, la solicitud sigue al emisor del comprobante', async () => {
+    await db.query(
+      `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
+       VALUES ('${id(14)}', '${A}', '${RUC_B}', 'D', 'Quito')`,
+    );
+    await consultar('a', SOLICITUDES.b).expect(400);
+    await responder('a', SOLICITUDES.b).expect(400);
+    await consultar('b', SOLICITUDES.b).expect(200);
   });
 });
