@@ -181,4 +181,20 @@ describe('Drizzle sobre DatabaseService', () => {
       new DatabaseHealthIndicator(db).isHealthy('database'),
     ).resolves.toEqual({ database: { status: 'up' } });
   });
+
+  it('si la base se pierde después de arrancar, el health responde con el error nativo', async () => {
+    const perdida = await connectTestDatabase();
+    // El pool existe, pero toda consulta falla
+    await perdida.onModuleDestroy();
+    await expect(
+      new DatabaseHealthIndicator(perdida).isHealthy('database'),
+    ).rejects.toMatchObject({
+      causes: {
+        database: {
+          status: 'down',
+          message: 'Cannot use a pool after calling end on the pool',
+        },
+      },
+    });
+  });
 });
