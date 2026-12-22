@@ -298,7 +298,10 @@ export class GuiaRemisionService {
         );
 
         // 4. Create info adicional
-        if (guiaRemision.infoAdicional && guiaRemision.infoAdicional.length > 0) {
+        if (
+          guiaRemision.infoAdicional &&
+          guiaRemision.infoAdicional.length > 0
+        ) {
           await this.repository.createInfoAdicional(
             guiaRemision.infoAdicional.map((info) => ({
               comprobante_id: comprobante.id!,
@@ -407,7 +410,8 @@ export class GuiaRemisionService {
     }
 
     // Resolución NAC-DGERCGC26-00000027: RUC del proveedor del sistema
-    const infoAdicionalFinal = await this.base.injectProveedorRucInfoAdicional(infoAdicional);
+    const infoAdicionalFinal =
+      await this.base.injectProveedorRucInfoAdicional(infoAdicional);
 
     if (infoAdicionalFinal.length > 0) {
       guiaRemision.infoAdicional = infoAdicionalFinal;

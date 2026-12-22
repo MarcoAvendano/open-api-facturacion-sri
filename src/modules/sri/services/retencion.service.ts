@@ -294,7 +294,11 @@ export class RetencionService {
         );
 
         // 4. Create info adicional (from comprobante + SRI messages if rejected)
-        const infoAdicionalRecords: { comprobante_id: string; nombre: string; valor: string }[] = [];
+        const infoAdicionalRecords: {
+          comprobante_id: string;
+          nombre: string;
+          valor: string;
+        }[] = [];
 
         if (retencion.infoAdicional && retencion.infoAdicional.length > 0) {
           infoAdicionalRecords.push(
@@ -431,7 +435,8 @@ export class RetencionService {
     }
 
     // Resolución NAC-DGERCGC26-00000027: RUC del proveedor del sistema
-    const infoAdicionalFinal = await this.base.injectProveedorRucInfoAdicional(infoAdicional);
+    const infoAdicionalFinal =
+      await this.base.injectProveedorRucInfoAdicional(infoAdicional);
 
     if (infoAdicionalFinal.length > 0) {
       retencion.infoAdicional = infoAdicionalFinal;

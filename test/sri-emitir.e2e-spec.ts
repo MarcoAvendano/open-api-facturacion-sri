@@ -1,5 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe, ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  INestApplication,
+  ValidationPipe,
+  ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import request from 'supertest';
 import { SriController } from '../src/modules/sri/sri.controller';
@@ -50,10 +55,20 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
           cantidad: 2,
           precioUnitario: 100,
           descuento: 0,
-          impuestos: [{ codigo: '2', codigoPorcentaje: '2', tarifa: 12, baseImponible: 200, valor: 24 }],
+          impuestos: [
+            {
+              codigo: '2',
+              codigoPorcentaje: '2',
+              tarifa: 12,
+              baseImponible: 200,
+              valor: 24,
+            },
+          ],
         },
       ],
-      pagos: [{ formaPago: FormaPago.SIN_UTILIZACION_SISTEMA_FINANCIERO, total: 224 }],
+      pagos: [
+        { formaPago: FormaPago.SIN_UTILIZACION_SISTEMA_FINANCIERO, total: 224 },
+      ],
     };
   }
 
@@ -185,7 +200,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     (body as any).emisor = {};
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -198,7 +216,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     delete (body as any).fechaEmision;
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -211,7 +232,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     delete (body as any).detalles;
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -222,7 +246,9 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     app = appInstance;
     emisoresService = moduleFixture.get(EmisoresService);
 
-    emisoresService.validateRucAccess.mockRejectedValue(new ForbiddenException('RUC no pertenece al tenant'));
+    emisoresService.validateRucAccess.mockRejectedValue(
+      new ForbiddenException('RUC no pertenece al tenant'),
+    );
 
     await request(app.getHttpServer())
       .post('/sri/emitir/factura')
@@ -239,7 +265,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
 
     const body = { ...createValidFacturaBody(), campoExtra: 'no permitido' };
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -270,7 +299,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     (body as any).emisor = {};
 
-    await request(app.getHttpServer()).post('/sri/preview/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/preview/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -323,7 +355,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
 
     const body = { ...createValidFacturaBody(), fechaEmision: '2026-02-07' };
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -336,7 +371,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     delete (body.comprador as any).identificacion;
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -349,7 +387,10 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     delete (body.detalles[0] as any).impuestos;
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 
   // ==========================================
@@ -362,6 +403,9 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const body = createValidFacturaBody();
     delete (body as any).pagos;
 
-    await request(app.getHttpServer()).post('/sri/emitir/factura').send(body).expect(400);
+    await request(app.getHttpServer())
+      .post('/sri/emitir/factura')
+      .send(body)
+      .expect(400);
   });
 });
