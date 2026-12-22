@@ -2,18 +2,17 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { EventOwnerRepository } from '../../src/common/events/event-owner.repository';
 import { EventOwnerService } from '../../src/common/events/event-owner.service';
-import { DatabaseService } from '../../src/database';
 import { UserRole } from '../../src/modules/auth/dto/auth.dto';
 import type { EmisoresService } from '../../src/modules/emisores/emisores.service';
 import { WebhooksController } from '../../src/modules/webhooks/webhooks.controller';
 import { WebhooksRepository } from '../../src/modules/webhooks/webhooks.repository';
 import { WebhooksService } from '../../src/modules/webhooks/webhooks.service';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 
 describe('WebhooksRepository', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: WebhooksRepository;
 
   beforeAll(async () => {

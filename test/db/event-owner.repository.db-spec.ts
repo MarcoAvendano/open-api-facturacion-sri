@@ -1,8 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { EventOwnerRepository } from '../../src/common/events/event-owner.repository';
 import { EventOwnerService } from '../../src/common/events/event-owner.service';
-import { DatabaseService } from '../../src/database';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 const RUC_A = '1790000000001';
@@ -14,7 +13,7 @@ const clave = (ruc: string, serie = '1') =>
   `01012026` + `01` + ruc + serie.padStart(26, '0');
 
 describe('EventOwnerService', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let resolver: EventOwnerService;
 
   beforeAll(async () => {

@@ -4,6 +4,7 @@ import {
   HealthIndicatorResult,
   HealthCheckError,
 } from '@nestjs/terminus';
+import { sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 
 @Injectable()
@@ -14,7 +15,7 @@ export class DatabaseHealthIndicator extends HealthIndicator {
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {
     try {
-      await this.db.query('SELECT 1');
+      await this.db.orm.execute(sql`SELECT 1`);
       return this.getStatus(key, true);
     } catch (e) {
       throw new HealthCheckError(

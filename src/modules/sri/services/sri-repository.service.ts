@@ -602,7 +602,7 @@ export class SriRepositoryService {
   async executeInTransaction<T>(
     callback: (tx: OrmTx) => Promise<T>,
   ): Promise<T> {
-    return this.db.transaction((_client, tx) => callback(tx));
+    return this.db.transaction(callback);
   }
 
   // ==========================================

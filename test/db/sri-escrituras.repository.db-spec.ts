@@ -1,11 +1,10 @@
 import { ConfigService } from '@nestjs/config';
 import type { Cache } from 'cache-manager';
-import { DatabaseService } from '../../src/database';
 import {
   SriRepositoryService,
   type ComprobanteNuevo,
 } from '../../src/modules/sri/services/sri-repository.service';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -14,7 +13,7 @@ const PUNTO = id(21);
 const clave = (n: number) => String(n).padStart(49, '0');
 
 describe('SriRepositoryService: escrituras', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: SriRepositoryService;
 
   beforeAll(async () => {

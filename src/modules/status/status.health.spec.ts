@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { HealthCheckError } from '@nestjs/terminus';
+import { sql } from 'drizzle-orm';
 import { DatabaseHealthIndicator } from './database.health';
 import { RedisHealthIndicator } from './redis.health';
 import { SriHealthIndicator } from './sri.health';
@@ -18,34 +19,59 @@ jest.mock('ioredis', () => {
 describe('Health Indicators', () => {
   describe('DatabaseHealthIndicator', () => {
     let indicator: DatabaseHealthIndicator;
-    let db: { query: jest.Mock };
+    let db: { orm: { execute: jest.Mock } };
 
-    beforeEach(async () => {
-      db = {
-        query: jest.fn().mockResolvedValue({ rows: [{ '?column?': 1 }] }),
-      };
-
+    const crear = async (useValue: unknown) => {
       const module = await Test.createTestingModule({
         providers: [
           DatabaseHealthIndicator,
-          { provide: DatabaseService, useValue: db },
+          { provide: DatabaseService, useValue },
         ],
       }).compile();
+      return module.get(DatabaseHealthIndicator);
+    };
 
-      indicator = module.get(DatabaseHealthIndicator);
+    beforeEach(async () => {
+      db = {
+        orm: {
+          execute: jest.fn().mockResolvedValue({ rows: [{ '?column?': 1 }] }),
+        },
+      };
+      indicator = await crear(db);
     });
 
     it('should return healthy status when DB query succeeds', async () => {
       const result = await indicator.isHealthy('database');
-      expect(result['database'].status).toBe('up');
-      expect(db.query).toHaveBeenCalledWith('SELECT 1');
+      expect(result).toEqual({ database: { status: 'up' } });
+      expect(db.orm.execute).toHaveBeenCalledWith(sql`SELECT 1`);
     });
 
     it('should throw HealthCheckError when DB query fails', async () => {
-      db.query.mockRejectedValue(new Error('Connection refused'));
-      await expect(indicator.isHealthy('database')).rejects.toThrow(
-        HealthCheckError,
-      );
+      db.orm.execute.mockRejectedValue(new Error('Connection refused'));
+      const error = await indicator
+        .isHealthy('database')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HealthCheckError);
+      expect(error).toMatchObject({
+        message: 'Database check failed',
+        causes: {
+          database: { status: 'down', message: 'Connection refused' },
+        },
+      });
+    });
+
+    it('responde down con el mensaje del 503 si no hay pool', async () => {
+      // Sin onModuleInit no hay pool
+      const sinPool = await crear(new DatabaseService({} as ConfigService));
+      await expect(sinPool.isHealthy('database')).rejects.toMatchObject({
+        causes: {
+          database: {
+            status: 'down',
+            message:
+              'La base de datos no está disponible. El pool de conexiones no fue inicializado correctamente. Verifica la variable DATABASE_URL y que PostgreSQL esté corriendo.',
+          },
+        },
+      });
     });
   });
 

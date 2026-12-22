@@ -1,6 +1,5 @@
-import { DatabaseService } from '../../src/database';
 import { PuntosEmisionRepository } from '../../src/modules/puntos-emision/puntos-emision.repository';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -8,7 +7,7 @@ const EMISOR_A = id(1);
 const EMISOR_B = id(2);
 
 describe('PuntosEmisionRepository', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: PuntosEmisionRepository;
 
   beforeAll(async () => {

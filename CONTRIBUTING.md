@@ -274,6 +274,8 @@ TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres pnpm run t
 ### Acceso a la base de datos
 
 - Cada módulo concentra sus consultas en `<modulo>.repository.ts`, con Drizzle a través de `DatabaseService.orm`. Los servicios no usan SQL.
+- Las escrituras que deben ir juntas usan `DatabaseService.transaction((tx) => ...)`; `tx` es Drizzle sobre la conexión de la transacción. No uses `orm.transaction()`.
+- Fuera de `src/database/`, ESLint prohíbe importar `pg` y `drizzle-orm/node-postgres`. Los operadores de `drizzle-orm` y `drizzle-orm/pg-core` sí se pueden usar. Los tests de `test/db/` pueden usar `pg`.
 - El repository solo accede a datos: las reglas de negocio y las excepciones HTTP van en el servicio.
 - Cada tabla exporta sus tipos en `src/database/schema.ts`: `<Tabla>Select` (fila leída), `<Tabla>Insert` (alta) y `<Tabla>Update` (cambios parciales, sin `id`). Impórtalos en lugar de redefinir la forma de una fila:
 

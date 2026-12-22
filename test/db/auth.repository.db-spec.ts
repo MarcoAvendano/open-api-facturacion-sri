@@ -1,12 +1,11 @@
-import { DatabaseService } from '../../src/database';
 import { AuthRepository } from '../../src/modules/auth/auth.repository';
 import { UserRole } from '../../src/modules/auth/dto/auth.dto';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const UNKNOWN_ID = '11111111-1111-1111-1111-111111111111';
 
 describe('AuthRepository', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: AuthRepository;
   let activeTenant: string;
   let inactiveTenant: string;

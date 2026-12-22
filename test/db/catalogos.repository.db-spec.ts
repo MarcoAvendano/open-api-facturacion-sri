@@ -1,10 +1,9 @@
-import { DatabaseService } from '../../src/database';
 import { CatalogosRepository } from '../../src/modules/catalogos/catalogos.repository';
 import { CatalogosVigentesRepository } from '../../src/modules/sri/catalogos-vigentes.repository';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 describe('Repositories de catálogos', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: CatalogosRepository;
   let vigentes: CatalogosVigentesRepository;
 

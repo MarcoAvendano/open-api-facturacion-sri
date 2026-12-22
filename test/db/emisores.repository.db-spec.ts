@@ -1,7 +1,6 @@
-import { DatabaseService } from '../../src/database';
 import { EmisoresRepository } from '../../src/modules/emisores/emisores.repository';
 import type { EmisoresSelect } from '../../src/database/schema';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 const tenantA = id(1);
@@ -36,7 +35,7 @@ const columnasPublicas = [
 ];
 
 describe('EmisoresRepository', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: EmisoresRepository;
 
   const filas = async () =>

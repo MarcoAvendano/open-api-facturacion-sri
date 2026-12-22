@@ -16,7 +16,7 @@ import { SriSoapClient } from '../../src/modules/sri/services/sri-soap.client';
 import { XmlStorageService } from '../../src/modules/sri/services/xml-storage.service';
 import { SriController } from '../../src/modules/sri/sri.controller';
 import { SriService } from '../../src/modules/sri/sri.service';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -57,7 +57,7 @@ const SOLICITUDES = { a: id(101), b: id(102), sinTenant: id(103) };
 const INEXISTENTE = id(999);
 
 describe('Acceso a la anulación de comprobantes', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let app: INestApplication;
 
   beforeAll(async () => {

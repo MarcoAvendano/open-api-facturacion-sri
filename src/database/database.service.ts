@@ -1,11 +1,10 @@
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResult } from 'pg';
 import {
   Injectable,
   OnModuleInit,
   OnModuleDestroy,
   Logger,
   ServiceUnavailableException,
-  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -30,9 +29,6 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private pool: Pool | undefined;
   private drizzleDb: Orm | undefined;
   private readonly logger = new Logger(DatabaseService.name);
-
-  // Regex para validar identificadores SQL (tablas, columnas)
-  private static readonly SAFE_IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
 
   constructor(private configService: ConfigService) {}
 
@@ -99,20 +95,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Sanitiza identificadores SQL para prevenir inyección
-   * Solo permite letras, números, guión bajo y punto (para schema.table)
-   */
-  private sanitizeIdentifier(identifier: string): string {
-    if (!DatabaseService.SAFE_IDENTIFIER.test(identifier)) {
-      throw new Error(
-        `Identificador SQL no válido: "${identifier}". Solo se permiten letras, números, guión bajo y punto.`,
-      );
-    }
-    return `"${identifier}"`;
-  }
-
-  /**
-   * Acceso tipado con Drizzle, sobre el mismo pool que query().
+   * Acceso tipado con Drizzle, sobre el pool de conexiones.
    * Solo deben usarlo los repositories.
    */
   get orm(): Orm {
@@ -129,7 +112,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Mide y registra cada consulta, venga de query() o de Drizzle.
+   * Mide y registra cada consulta, dentro o fuera de una transacción.
    * Solo loguea operación y latencia — nunca el SQL crudo ni los valores.
    */
   private timed(run: RunQuery): RunQuery {
@@ -162,64 +145,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Execute a query with parameters
-   * Guard explícito si el pool no está inicializado
+   * Execute a transaction with automatic commit/rollback.
+   *
+   * `tx` es Drizzle sobre la conexión de la transacción. No se usa
+   * `orm.transaction()` porque en Drizzle 0.45 un BEGIN fallido no devuelve la
+   * conexión al pool.
    */
-  async query<T extends QueryResultRow = any>(
-    text: string,
-    params?: any[],
-  ): Promise<QueryResult<T>> {
-    if (!this.pool) {
-      throw this.unavailable();
-    }
-    return this.pool.query<T>(text, params);
-  }
-
-  /**
-   * Execute a query and return the first row or null
-   */
-  async queryOne<T extends QueryResultRow = any>(
-    text: string,
-    params?: any[],
-  ): Promise<T | null> {
-    const result = await this.query<T>(text, params);
-    return result.rows[0] || null;
-  }
-
-  /**
-   * Execute a query and return all rows
-   */
-  async queryAll<T extends QueryResultRow = any>(
-    text: string,
-    params?: any[],
-  ): Promise<T[]> {
-    const result = await this.query<T>(text, params);
-    return result.rows;
-  }
-
-  /**
-   * Get a client from the pool for transactions
-   */
-  async getClient(): Promise<PoolClient> {
+  async transaction<T>(callback: (tx: OrmTx) => Promise<T>): Promise<T> {
     if (!this.pool) {
       throw new ServiceUnavailableException(
         'La base de datos no está disponible.',
       );
     }
-    return await this.pool.connect();
-  }
-
-  /**
-   * Execute a transaction with automatic commit/rollback.
-   *
-   * `tx` es Drizzle sobre la misma conexión que `client`, así que ambos
-   * comparten la transacción. No se usa `orm.transaction()` porque en Drizzle
-   * 0.45 un BEGIN fallido no devuelve la conexión al pool.
-   */
-  async transaction<T>(
-    callback: (client: PoolClient, tx: OrmTx) => Promise<T>,
-  ): Promise<T> {
-    const client = await this.getClient();
+    const client = await this.pool.connect();
     let broken: Error | undefined;
     // El pool solo escucha a las conexiones libres: si esta se corta y nadie
     // atiende su `error`, Node termina el proceso
@@ -237,7 +175,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
     try {
       await client.query('BEGIN');
-      const result = await callback(client, tx);
+      const result = await callback(tx);
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -256,76 +194,5 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       // Con un error, el pool descarta la conexión en vez de reutilizarla
       client.release(broken);
     }
-  }
-
-  /**
-   * Insert a row and return the inserted row
-   * Identificadores sanitizados
-   */
-  async insert<T extends QueryResultRow = any>(
-    table: string,
-    data: Record<string, any>,
-    returning: string = '*',
-  ): Promise<T | null> {
-    if (!data || Object.keys(data).length === 0) {
-      throw new Error(
-        `No se proporcionaron datos para la operación en tabla "${table}"`,
-      );
-    }
-
-    const keys = Object.keys(data);
-    const values = Object.values(data);
-    const safeTable = this.sanitizeIdentifier(table);
-    const safeColumns = keys.map((k) => this.sanitizeIdentifier(k)).join(', ');
-    const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
-
-    const query = `INSERT INTO ${safeTable} (${safeColumns}) VALUES (${placeholders}) RETURNING ${returning}`;
-    return this.queryOne<T>(query, values);
-  }
-
-  /**
-   * Update rows and return the updated rows
-   * Identificadores sanitizados
-   * Opción strict para detectar updates silenciosos
-   */
-  async update<T extends QueryResultRow = any>(
-    table: string,
-    data: Record<string, any>,
-    where: string,
-    whereParams: any[],
-    returning: string = '*',
-    options?: { strict?: boolean },
-  ): Promise<T[]> {
-    if (!data || Object.keys(data).length === 0) {
-      throw new Error(
-        `No se proporcionaron datos para actualizar en tabla "${table}"`,
-      );
-    }
-
-    const keys = Object.keys(data);
-    const values = Object.values(data);
-    const safeTable = this.sanitizeIdentifier(table);
-    const setClause = keys
-      .map((key, i) => `${this.sanitizeIdentifier(key)} = $${i + 1}`)
-      .join(', ');
-    const paramOffset = keys.length;
-
-    // Adjust where params placeholders
-    const adjustedWhere = where.replace(
-      /\$(\d+)/g,
-      (_, num) => `$${parseInt(num) + paramOffset}`,
-    );
-
-    const query = `UPDATE ${safeTable} SET ${setClause} WHERE ${adjustedWhere} RETURNING ${returning}`;
-    const result = await this.query<T>(query, [...values, ...whereParams]);
-
-    // Si strict=true y no se actualizó nada → lanzar error
-    if (options?.strict && (result.rowCount ?? 0) === 0) {
-      throw new NotFoundException(
-        `No se encontró el registro a actualizar en "${table}" con los criterios proporcionados.`,
-      );
-    }
-
-    return result.rows;
   }
 }

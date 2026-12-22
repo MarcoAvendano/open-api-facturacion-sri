@@ -1,9 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Cache } from 'cache-manager';
-import { DatabaseService } from '../../src/database';
 import { SriRepositoryService } from '../../src/modules/sri/services/sri-repository.service';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -14,7 +13,7 @@ const PUNTO_B = id(22);
 const clave = (n: number) => String(n).padStart(49, '0');
 
 describe('SriRepositoryService: lecturas', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: SriRepositoryService;
   const almacen = new Map<string, string>();
   // Serializa como Redis: lo leído no comparte referencias ni conserva `Date`

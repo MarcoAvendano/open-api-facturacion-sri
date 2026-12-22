@@ -1,12 +1,11 @@
-import { DatabaseService } from '../../src/database';
 import { AuditRepository } from '../../src/common/services/audit.repository';
 import { AuditService } from '../../src/common/services/audit.service';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 
 describe('AuditRepository', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
   let repository: AuditRepository;
   let service: AuditService;
 

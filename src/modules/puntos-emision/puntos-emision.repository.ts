@@ -114,7 +114,7 @@ export class PuntosEmisionRepository {
     descripcion: string | null;
     tiposComprobante: string[];
   }): Promise<{ id: string; establecimientoCreado: boolean }> {
-    return this.db.transaction(async (_client, tx) => {
+    return this.db.transaction(async (tx) => {
       const [existente] = await tx
         .select({ id: establecimientos.id })
         .from(establecimientos)

@@ -4,14 +4,15 @@ import { PgTable } from 'drizzle-orm/pg-core';
 import { DatabaseService } from '../../src/database';
 import { pgInput } from '../../src/database/column-types';
 import * as schema from '../../src/database/schema';
-import { connectTestDatabase } from './connect';
+import { DatabaseHealthIndicator } from '../../src/modules/status/database.health';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const tables = (Object.values(schema) as unknown[]).filter(
   (value): value is PgTable => is(value, PgTable),
 );
 
 describe('Drizzle sobre DatabaseService', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
 
   beforeAll(async () => {
     db = await connectTestDatabase();
@@ -168,8 +169,16 @@ describe('Drizzle sobre DatabaseService', () => {
     const down = await connectTestDatabase({ 'database.port': 1 });
     error.mockRestore();
     expect(() => down.orm).toThrow(ServiceUnavailableException);
-    await expect(down.query('SELECT 1')).rejects.toThrow(
+    await expect(down.transaction(() => Promise.resolve())).rejects.toThrow(
       ServiceUnavailableException,
     );
+    await expect(
+      new DatabaseHealthIndicator(down).isHealthy('database'),
+    ).rejects.toMatchObject({
+      causes: { database: { status: 'down' } },
+    });
+    await expect(
+      new DatabaseHealthIndicator(db).isHealthy('database'),
+    ).resolves.toEqual({ database: { status: 'up' } });
   });
 });

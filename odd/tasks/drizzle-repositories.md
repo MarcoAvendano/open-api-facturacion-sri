@@ -58,7 +58,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T8 (S24) (S5) `sri` reads.
 - [x] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [x] T9b (S28-S30) Tenantless listing, pending cancellation requests and RIDE line subtotal.
-- [ ] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
+- [x] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
 ## Log
 
@@ -117,3 +117,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L53 User: "corrije 1,2, y 3 ahora antes de t10" (1: the listing without tenant of L44; 2: retry and direct cancellation blocked while a request is pending, L52 a-b; 3: the RIDE line subtotal of L44).
 - L54 T9b: the event of an accepted request now carries the real previous state (it always said `AUTORIZADO`, L49). Known limit: if a cancellation is confirmed while the SRI is authorizing the same comprobante, it ends `AUTORIZADO`, which is the state at the SRI, and an accepted request stays `ACEPTADA`; avoiding it needs a lock held for minutes on a pool of 10. Found, not changed: `POST /sri/sincronizar` validates `rucEmisor` but does not filter by it, so it processes and returns comprobantes of every tenant.
 - L55 T9b (`a2633a8..80ee59d`): native review approved; independent verification found no blockers (19,361 listings with 0 leaks, 4,172 transitions, about 900 concurrent rounds per pool size) and one hole, now closed: a late rejection could overwrite an authorization. Left as they were: a retry does not announce `comprobante.autorizado`; an expired request blocks a new one until it is answered.
+- L56 T10: the raw helpers are gone from `DatabaseService`; db-specs seed through `TestDatabase` in `test/db/connect.ts`. 1018 unit and 182 database tests, no test removed, 1145 lint problems (1148 before). The lint rule does not catch dynamic `import('pg')`.

@@ -1,17 +1,16 @@
 import { getTableName, is, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
-import { DatabaseService } from '../../src/database';
 import * as schema from '../../src/database/schema';
 import { AuthRepository } from '../../src/modules/auth/auth.repository';
 import { UserRole } from '../../src/modules/auth/dto/auth.dto';
-import { connectTestDatabase } from './connect';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 const tables = (Object.values(schema) as unknown[]).filter(
   (value): value is PgTable => is(value, PgTable),
 );
 
 describe('paridad Drizzle / pg', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
 
   beforeAll(async () => {
     // Una sola conexión: BEGIN/ROLLBACK cubre query() y orm.

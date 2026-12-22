@@ -1,12 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { Client, PoolClient } from 'pg';
-import { DatabaseService } from '../../src/database';
+import { Client, Pool, PoolClient } from 'pg';
 import { tenants } from '../../src/database/schema';
-import { connectTestDatabase } from './connect';
+import type { Orm, OrmTx } from '../../src/database';
+import { connectTestDatabase, type TestDatabase } from './connect';
 
 describe('DatabaseService.transaction', () => {
-  let db: DatabaseService;
+  let db: TestDatabase;
 
   beforeEach(async () => {
     // Una sola conexión: si alguna no vuelve al pool, la siguiente falla.
@@ -23,13 +23,23 @@ describe('DatabaseService.transaction', () => {
     await db.onModuleDestroy();
   });
 
+  /** La conexión que usa la transacción: el pool la anuncia al entregarla. */
+  const transaccion = <T>(
+    callback: (client: PoolClient, tx: OrmTx) => Promise<T>,
+  ) => {
+    let client!: PoolClient;
+    const { $client } = db.orm as Orm & { $client: Pool };
+    $client.once('acquire', (acquired: PoolClient) => (client = acquired));
+    return db.transaction((tx) => callback(client, tx));
+  };
+
   const nombres = async () =>
     (await db.orm.select().from(tenants).orderBy(tenants.nombre)).map(
       (row) => row.nombre,
     );
 
   it('confirma juntas las escrituras de Drizzle y de pg', async () => {
-    const result = await db.transaction(async (client, tx) => {
+    const result = await transaccion(async (client, tx) => {
       await tx.insert(tenants).values({ nombre: 'drizzle' });
       const { rows } = await client.query<{ nombre: string }>(
         'SELECT nombre FROM tenants',
@@ -44,7 +54,7 @@ describe('DatabaseService.transaction', () => {
   });
 
   it('deshace todo ante un error, que llega sin envolver', async () => {
-    const attempt = db.transaction(async (_client, tx) => {
+    const attempt = db.transaction(async (tx) => {
       await tx.insert(tenants).values({ nombre: 'a' });
       await tx.insert(tenants).values({ nombre: 'x'.repeat(301) });
     });
@@ -71,7 +81,7 @@ describe('DatabaseService.transaction', () => {
   it('si se corta la conexión informa el error original y el pool se recupera', async () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     // pg emite `error` en la conexión: sin listener, Node termina el proceso
-    const attempt = db.transaction(async (client: PoolClient) => {
+    const attempt = transaccion(async (client) => {
       await client.query('SELECT pg_terminate_backend(pg_backend_pid())');
     });
 
@@ -85,13 +95,13 @@ describe('DatabaseService.transaction', () => {
   it('atiende un corte entre consultas y no deja listeners en la conexión', async () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     let conexion!: PoolClient;
-    const antes = await db.transaction((client) => {
+    const antes = await transaccion((client) => {
       conexion = client;
       return Promise.resolve(client.listenerCount('error'));
     });
     expect(conexion.listenerCount('error')).toBe(antes);
 
-    await db.transaction((client) => {
+    await transaccion((client) => {
       client.emit('error', new Error('corte'));
       return Promise.resolve();
     });
@@ -107,7 +117,7 @@ describe('DatabaseService.transaction', () => {
     const antes = await pid();
 
     await expect(
-      db.transaction((client) => {
+      transaccion((client) => {
         jest
           .spyOn(client, 'query')
           .mockRejectedValueOnce(new Error('rollback') as never);
@@ -123,9 +133,7 @@ describe('DatabaseService.transaction', () => {
       'CREATE TABLE IF NOT EXISTS dif (x int UNIQUE DEFERRABLE INITIALLY DEFERRED)',
     );
     await expect(
-      db.transaction((client) =>
-        client.query('INSERT INTO dif VALUES (1), (1)'),
-      ),
+      transaccion((client) => client.query('INSERT INTO dif VALUES (1), (1)')),
     ).rejects.toMatchObject({ code: '23505' });
     expect((await db.query('SELECT * FROM dif')).rows).toEqual([]);
   });
@@ -134,7 +142,7 @@ describe('DatabaseService.transaction', () => {
     const errores = Array.from({ length: 40 }, (_, i) => new Error(String(i)));
     const results = await Promise.allSettled(
       errores.map((error) =>
-        db.transaction(async (_client, tx) => {
+        db.transaction(async (tx) => {
           await tx.insert(tenants).values({ nombre: error.message });
           throw error;
         }),
@@ -150,11 +158,11 @@ describe('DatabaseService.transaction', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
 
-    await db.transaction(async (_client, tx) => {
+    await db.transaction(async (tx) => {
       await tx.select({ x: sql`pg_sleep(0.05)` }).from(sql`(select 1) t`);
     });
     await expect(
-      db.transaction(async (_client, tx) => {
+      db.transaction(async (tx) => {
         await tx.select().from(tenants).where(eq(tenants.id, 'no-uuid'));
       }),
     ).rejects.toMatchObject({ code: '22P02' });
