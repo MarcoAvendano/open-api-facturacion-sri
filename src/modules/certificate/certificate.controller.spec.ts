@@ -268,7 +268,9 @@ describe('CertificateController: propiedad de certificados', () => {
         forbidNonWhitelisted: true,
       }),
     );
-    await app.init();
+    // Un solo puerto por test y en IPv4: si no, supertest abre uno por petición
+    // y con procesos en paralelo puede responder el servidor de otro test.
+    await app.listen(0, '127.0.0.1');
   });
 
   afterEach(async () => {
