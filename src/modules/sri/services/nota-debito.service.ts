@@ -18,6 +18,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class NotaDebitoService {
@@ -177,6 +178,17 @@ export class NotaDebitoService {
           'Emisor no encontrado en BD, nota de débito no persistida',
         );
       }
+
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
+          claveAcceso,
+          tipoComprobante: TipoComprobante.NOTA_DEBITO,
+          secuencial,
+        },
+        resultado,
+      );
 
       return this.mapResultToNotaDebitoResponse(resultado);
     } catch (error) {

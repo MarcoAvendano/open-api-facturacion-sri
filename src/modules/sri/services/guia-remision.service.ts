@@ -16,6 +16,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class GuiaRemisionService {
@@ -166,6 +167,17 @@ export class GuiaRemisionService {
           'Emisor no encontrado en BD, guía de remisión no persistida',
         );
       }
+
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
+          claveAcceso,
+          tipoComprobante: TipoComprobante.GUIA_REMISION,
+          secuencial,
+        },
+        resultado,
+      );
 
       return this.mapResultToGuiaRemisionResponse(resultado);
     } catch (error) {

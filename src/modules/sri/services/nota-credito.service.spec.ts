@@ -330,6 +330,7 @@ describe('NotaCreditoService — Emisión', () => {
       'saveXml',
       'createInfoAdicional',
       'commit',
+      'emit',
     ]);
     expectWritesOnTx();
     expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
@@ -367,6 +368,85 @@ describe('NotaCreditoService — Emisión', () => {
       },
       mockTx,
     );
+  });
+
+  // ==========================================
+  // Aviso del resultado (webhooks y tiempo real)
+  // ==========================================
+  it('avisa la autorización una vez, después de guardar', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: 'c',
+      estado: 'AUTORIZADO',
+      fechaAutorizacion: '2026-02-07T12:00:00Z',
+      numeroAutorizacion: '1234567890',
+      mensajes: [],
+    });
+
+    await service.emitirNotaCredito({ ...createValidDto(), secuencial: '16' });
+
+    expect(eventEmitter.emit.mock.calls).toEqual([
+      [
+        'comprobante.autorizado',
+        {
+          emisorId: 'emisor-uuid-1',
+          claveAcceso: claveAccesoService.generate.mock.results[0]
+            .value as string,
+          tipoComprobante: '04',
+          secuencial: '000000016',
+          fechaAutorizacion: '2026-02-07T12:00:00Z',
+          numeroAutorizacion: '1234567890',
+        },
+      ],
+    ]);
+    expect(tx.commit.mock.invocationCallOrder[0]).toBeLessThan(
+      eventEmitter.emit.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each(['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'])(
+    'avisa el rechazo (%s)',
+    async (estado) => {
+      const mensajes = [
+        { identificador: '1', mensaje: 'Inválido', tipo: 'ERROR' },
+      ];
+      sriSoapClient.enviarYAutorizar.mockResolvedValue({
+        success: false,
+        claveAcceso: 'c',
+        estado,
+        mensajes,
+      } as any);
+
+      await service.emitirNotaCredito(createValidDto());
+
+      expect(eventEmitter.emit.mock.calls).toEqual([
+        [
+          'comprobante.rechazado',
+          {
+            emisorId: 'emisor-uuid-1',
+            claveAcceso: claveAccesoService.generate.mock.results[0]
+              .value as string,
+            tipoComprobante: '04',
+            estado,
+            mensajes,
+          },
+        ],
+      ]);
+    },
+  );
+
+  it('no avisa mientras el SRI lo tiene en proceso', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: false,
+      claveAcceso: 'c',
+      estado: 'EN PROCESO',
+      mensajes: [],
+    } as any);
+
+    await service.emitirNotaCredito(createValidDto());
+
+    expect(tx.commit).toHaveBeenCalledTimes(1);
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
   });
 
   // ==========================================
