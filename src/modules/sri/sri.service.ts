@@ -358,9 +358,9 @@ export class SriService {
       razonSocialEmisor: c.razon_social_emisor,
       identificacionComprador: c.identificacion_comprador,
       razonSocialComprador: c.razon_social_comprador,
-      subtotal: parseFloat(c.subtotal) || 0,
+      subtotal: parseFloat(c.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(c.total_impuestos) || 0,
-      total: parseFloat(c.total) || 0,
+      total: parseFloat(c.total ?? '') || 0,
       estado: c.estado,
       fechaAutorizacion: c.fecha_autorizacion,
       numAutorizacion: c.num_autorizacion,
@@ -432,9 +432,9 @@ export class SriService {
       razonSocialEmisor: comprobante.razon_social_emisor,
       identificacionComprador: comprobante.identificacion_comprador,
       razonSocialComprador: comprobante.razon_social_comprador,
-      subtotal: parseFloat(comprobante.subtotal) || 0,
+      subtotal: parseFloat(comprobante.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(comprobante.total_impuestos) || 0,
-      total: parseFloat(comprobante.total) || 0,
+      total: parseFloat(comprobante.total ?? '') || 0,
       estado: comprobante.estado,
       fechaAutorizacion: comprobante.fecha_autorizacion,
       numAutorizacion: comprobante.num_autorizacion,
@@ -446,8 +446,8 @@ export class SriService {
         descripcion: d.descripcion,
         cantidad: parseFloat(d.cantidad) || 0,
         precioUnitario: parseFloat(d.precio_unitario) || 0,
-        descuento: parseFloat(d.descuento) || 0,
-        subtotal: parseFloat(d.subtotal) || 0,
+        descuento: parseFloat(d.descuento ?? '') || 0,
+        subtotal: parseFloat(d.subtotal ?? '') || 0,
       })),
       infoAdicional,
       xmlDisponible: comprobante.xml_disponible,
@@ -489,7 +489,7 @@ export class SriService {
       throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
     }
 
-    const estadoActual = comprobante.estado;
+    const estadoActual = comprobante.estado as string;
 
     // No permitir anular comprobantes autorizados
     if (estadoActual === 'AUTORIZADO') {
@@ -519,7 +519,7 @@ export class SriService {
     // Excepción: retenciones ISD no tienen plazo de anulación (Art. 26 Reglamento ISD)
     const esRetencionISD =
       comprobante.tipo_comprobante === '07' &&
-      (await this.esComprobanteRetencionISD(comprobante.id as string));
+      (await this.esComprobanteRetencionISD(comprobante.id));
 
     if (!esRetencionISD) {
       const fechaEmision = new Date(comprobante.fecha_emision);
@@ -548,7 +548,7 @@ export class SriService {
     }
 
     // Actualizar estado a ANULADO
-    await this.repository.updateComprobante(comprobante.id as string, {
+    await this.repository.updateComprobante(comprobante.id, {
       estado: 'ANULADO',
       estado_sri: 'ANULADO',
     });
@@ -589,7 +589,7 @@ export class SriService {
       throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
     }
 
-    const estadoActual = comprobante.estado;
+    const estadoActual = comprobante.estado as string;
 
     // Solo permitir reintentar si está DEVUELTA o RECHAZADO
     const estadosReintentables = [
@@ -607,7 +607,7 @@ export class SriService {
 
     // Obtener path del XML firmado desde la BD
     const xmlRecord = await this.repository.findXmlByComprobanteId(
-      comprobante.id!,
+      comprobante.id,
     );
 
     if (!xmlRecord?.xml_firmado_path) {
@@ -640,7 +640,7 @@ export class SriService {
     const esAutorizado = resultado.success && resultado.estado === 'AUTORIZADO';
     const nuevoEstado = esAutorizado ? 'AUTORIZADO' : resultado.estado;
 
-    await this.repository.updateComprobante(comprobante.id as string, {
+    await this.repository.updateComprobante(comprobante.id, {
       estado: nuevoEstado,
       estado_sri: resultado.estado,
       fecha_autorizacion: resultado.fechaAutorizacion,
@@ -661,7 +661,7 @@ export class SriService {
         resultado.xmlAutorizado,
       );
       await this.repository.saveXml({
-        comprobante_id: comprobante.id as string,
+        comprobante_id: comprobante.id,
         xml_autorizado_path: autorizadoPath,
       });
     }
@@ -1060,7 +1060,7 @@ export class SriService {
 
     if (esAutoAnulable) {
       // Anular directamente sin crear solicitud pendiente
-      await this.repository.updateComprobante(comprobante.id as string, {
+      await this.repository.updateComprobante(comprobante.id, {
         estado: 'ANULADO',
         estado_sri: 'ANULADO',
       });
@@ -1293,14 +1293,7 @@ export class SriService {
   private async esComprobanteRetencionISD(
     comprobanteId: string,
   ): Promise<boolean> {
-    const result = await this.db.query(
-      `SELECT 1 FROM comprobante_retenciones cr
-       JOIN catalogo_retenciones cat ON cr.codigo = cat.codigo
-       WHERE cr.comprobante_id = $1 AND cat.tipo = 'ISD' AND cat.activo = true
-       LIMIT 1`,
-      [comprobanteId],
-    );
-    return result.rows.length > 0;
+    return this.repository.existsRetencionIsd(comprobanteId);
   }
 
   // ==========================================

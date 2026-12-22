@@ -13,7 +13,6 @@ import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
 import { IdentificacionValidatorService } from './identificacion-validator.service';
 import { ConfigService } from '@nestjs/config';
-import { DatabaseService } from '../../../database';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateNotaDebitoDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
@@ -193,6 +192,7 @@ describe('NotaDebitoService — Emisión', () => {
         {
           provide: SriRepositoryService,
           useValue: {
+            findProveedorRuc: jest.fn().mockResolvedValue(PROVEEDOR_RUC),
             findEmisorByRuc: jest.fn().mockResolvedValue(mockEmisor),
             findPuntoEmision: jest.fn().mockResolvedValue(mockPuntoEmision),
             executeInTransaction: jest.fn(),
@@ -245,14 +245,6 @@ describe('NotaDebitoService — Emisión', () => {
         {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue('development') },
-        },
-        {
-          provide: DatabaseService,
-          useValue: {
-            query: jest
-              .fn()
-              .mockResolvedValue({ rows: [{ valor: PROVEEDOR_RUC }] }),
-          },
         },
         {
           provide: EventEmitter2,

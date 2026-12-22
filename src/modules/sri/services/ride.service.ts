@@ -1,7 +1,15 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PdfService } from '../../pdf/pdf.service';
 import { TemplateService } from '../../template/template.service';
-import { SriRepositoryService } from './sri-repository.service';
+import {
+  SriRepositoryService,
+  type ComprobanteConDetalles,
+  type DetalleResumen,
+  type ImpuestoResumen,
+  type InfoAdicionalResumen,
+  type PagoResumen,
+  type TotalResumen,
+} from './sri-repository.service';
 import { TIPO_COMPROBANTE_DESCRIPCIONES } from '../constants';
 import {
   Ambiente,
@@ -70,20 +78,17 @@ export class RideService {
    */
 
   private mapComprobanteToRideData(
-    comprobante: any,
-
-    detalles: any[],
-
-    totales: any[],
-
-    impuestos: any[],
-
-    pagos: any[],
-
-    infoAdicional: any[],
+    comprobante: ComprobanteConDetalles,
+    // La consulta entrega `subtotal`; el RIDE lee `precio_total_sin_impuesto`,
+    // que nunca llega (el subtotal por línea sale en 0)
+    detalles: (DetalleResumen & { precio_total_sin_impuesto?: string })[],
+    totales: TotalResumen[],
+    impuestos: ImpuestoResumen[],
+    pagos: PagoResumen[],
+    infoAdicional: InfoAdicionalResumen[],
   ): AnyRecord {
     const ambienteDesc =
-      comprobante.ambiente === Ambiente.PRODUCCION
+      (comprobante.ambiente as Ambiente) === Ambiente.PRODUCCION
         ? 'PRODUCCI\u00d3N'
         : 'PRUEBAS';
 
@@ -96,29 +101,32 @@ export class RideService {
       TIPO_COMPROBANTE_DESCRIPCIONES[comprobante.tipo_comprobante] ||
       comprobante.tipo_comprobante;
 
-    const subtotal = parseFloat(comprobante.subtotal) || 0;
-    const totalDescuento = parseFloat(comprobante.total_descuento) || 0;
-    const totalImpuestos = parseFloat(comprobante.total_impuestos) || 0;
-    const total = parseFloat(comprobante.total) || 0;
-    const propina = parseFloat(comprobante.propina) || 0;
+    const subtotal = parseFloat(comprobante.subtotal ?? '') || 0;
+    const totalDescuento = parseFloat(comprobante.total_descuento ?? '') || 0;
+    const totalImpuestos = parseFloat(comprobante.total_impuestos ?? '') || 0;
+    const total = parseFloat(comprobante.total ?? '') || 0;
+    const propina = parseFloat(comprobante.propina ?? '') || 0;
     const moneda =
       comprobante.moneda === 'DOLAR' ? 'USD' : comprobante.moneda || 'USD';
 
     // Group impuestos by detalle_id for embedding in detalles
 
-    const impuestosByDetalle: Record<string, any[]> = {};
+    const impuestosByDetalle: Record<string, object[]> = {};
     for (const imp of impuestos) {
       const key = imp.comprobante_detalle_id;
       if (!impuestosByDetalle[key]) impuestosByDetalle[key] = [];
       impuestosByDetalle[key].push({
         codigo: imp.codigo || '',
         codigoPorcentaje: imp.codigo_porcentaje || '',
-        tarifa: parseFloat(imp.tarifa) || 0,
+        tarifa: parseFloat(imp.tarifa ?? '') || 0,
         baseImponibleFormato: this.formatMoneda(
-          parseFloat(imp.base_imponible) || 0,
+          parseFloat(imp.base_imponible ?? '') || 0,
           moneda,
         ),
-        valorFormato: this.formatMoneda(parseFloat(imp.valor) || 0, moneda),
+        valorFormato: this.formatMoneda(
+          parseFloat(imp.valor ?? '') || 0,
+          moneda,
+        ),
       });
     }
 
@@ -133,21 +141,12 @@ export class RideService {
         comprobante.direccion_matriz ||
         '',
       obligadoContabilidad:
-        comprobante.obligado_contabilidad === true ||
-        comprobante.obligado_contabilidad === 'true'
-          ? 'SI'
-          : 'NO',
+        String(comprobante.obligado_contabilidad) === 'true' ? 'SI' : 'NO',
       contribuyenteEspecial: comprobante.contribuyente_especial || '',
       agenteRetencion:
-        comprobante.agente_retencion === true ||
-        comprobante.agente_retencion === 'true'
-          ? 'SI'
-          : '',
+        String(comprobante.agente_retencion) === 'true' ? 'SI' : '',
       contribuyenteRimpe:
-        comprobante.contribuyente_rimpe === true ||
-        comprobante.contribuyente_rimpe === 'true'
-          ? 'SI'
-          : '',
+        String(comprobante.contribuyente_rimpe) === 'true' ? 'SI' : '',
 
       // Comprobante
       tipoComprobanteDescripcion: tipoCompDesc,
@@ -188,17 +187,17 @@ export class RideService {
         codigoPrincipal: d.codigo_principal || '',
         codigoAuxiliar: d.codigo_auxiliar || '',
         descripcion: d.descripcion || '',
-        cantidadFormato: this.formatNumero(parseFloat(d.cantidad) || 0),
+        cantidadFormato: this.formatNumero(parseFloat(d.cantidad ?? '') || 0),
         precioUnitarioFormato: this.formatMoneda(
-          parseFloat(d.precio_unitario) || 0,
+          parseFloat(d.precio_unitario ?? '') || 0,
           moneda,
         ),
         descuentoFormato: this.formatMoneda(
-          parseFloat(d.descuento) || 0,
+          parseFloat(d.descuento ?? '') || 0,
           moneda,
         ),
         subtotalFormato: this.formatMoneda(
-          parseFloat(d.precio_total_sin_impuesto) || 0,
+          parseFloat(d.precio_total_sin_impuesto ?? '') || 0,
           moneda,
         ),
         impuestos: impuestosByDetalle[d.id] || [],
@@ -212,19 +211,19 @@ export class RideService {
           t.codigo_porcentaje,
         ),
         codigoPorcentaje: t.codigo_porcentaje || '',
-        tarifa: parseFloat(t.tarifa) || 0,
+        tarifa: parseFloat(t.tarifa ?? '') || 0,
         baseImponibleFormato: this.formatMoneda(
-          parseFloat(t.base_imponible) || 0,
+          parseFloat(t.base_imponible ?? '') || 0,
           moneda,
         ),
-        valorFormato: this.formatMoneda(parseFloat(t.valor) || 0, moneda),
+        valorFormato: this.formatMoneda(parseFloat(t.valor ?? '') || 0, moneda),
       })),
 
       // Pagos
       pagos: pagos.map((p) => ({
         formaPago: p.forma_pago || '',
         formaPagoDescripcion: this.getFormaPagoDescripcion(p.forma_pago),
-        totalFormato: this.formatMoneda(parseFloat(p.total) || 0, moneda),
+        totalFormato: this.formatMoneda(parseFloat(p.total ?? '') || 0, moneda),
         plazo: p.plazo ? String(p.plazo) : '',
         unidadTiempo: p.unidad_tiempo || '',
       })),
@@ -240,11 +239,11 @@ export class RideService {
   /**
    * Formatea una fecha al formato DD/MM/YYYY HH:mm:ss
    */
-  private formatFecha(fecha: string | null | undefined): string {
+  private formatFecha(fecha: Date | string | null | undefined): string {
     if (!fecha) return '';
     try {
       const date = new Date(fecha);
-      if (isNaN(date.getTime())) return fecha;
+      if (isNaN(date.getTime())) return fecha as string;
       const dd = String(date.getDate()).padStart(2, '0');
       const mm = String(date.getMonth() + 1).padStart(2, '0');
       const yyyy = date.getFullYear();
@@ -253,7 +252,7 @@ export class RideService {
       const ss = String(date.getSeconds()).padStart(2, '0');
       return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
     } catch {
-      return fecha;
+      return fecha as string;
     }
   }
 

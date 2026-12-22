@@ -49,7 +49,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T7 (S6) `puntos-emision`.
 - [x] T7b (S22) Address required for a new establishment. Inline.
 - [x] T7c (S23) Repair the emission specs. Worker.
-- [ ] T8 (S24) (S5) `sri` reads.
+- [x] T8 (S24) (S5) `sri` reads.
 - [ ] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
@@ -100,3 +100,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L43 T7c: the whole unit suite passes for the first time (50 files, 1013 tests) and `tsc` is clean, so the L3 baseline no longer applies: any red spec is a regression. 27 deliberate breaks of the emission services were all detected.
 - L44 Found, not changed: credit notes, debit notes and guides never emit `comprobante.autorizado` or `comprobante.rechazado`, so webhooks and SSE get nothing for them; only facturas keep a `PENDIENTE` record when the SRI call fails; facturas check `certificado_nombre` and the others `certificado_p12`. `test:e2e` for `sri-emitir` still fails because its module lacks `RideService`.
 - L45 Suspicion for T8 (S24): the pagination cursor is built from a JavaScript date (milliseconds) and compared with `created_at` (microseconds), so rows created in the same millisecond may be skipped between pages.
+- L46 T8: every read of `sri` is typed. Equivalence: 13,435 cases, 0 differences. L45 was real: with five rows in one millisecond, pages of 1, 2 and 3 lost 4, 3 and 2 rows; the query now uses the exact `created_at` of the cursor row, and cursors already issued still work.
+- L47 Found in T8, not changed, pending a user decision: (a) tenant leak: a non-SUPERADMIN without a tenant who lists comprobantes without `rucEmisor` gets those of every tenant (`sri.controller.ts`, `listarComprobantes`); (b) the RIDE prints 0 as the subtotal of every line (`ride.service.ts:200` reads a field the query calls `subtotal`); (c) the ISD check compares codes of different catalogs and probably never matches; (d) the sync passes an `offset` that is ignored, so it always reads the first batch; (e) a cursor with a bad date or id answers with a database error instead of 400.

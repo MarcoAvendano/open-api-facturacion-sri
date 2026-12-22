@@ -445,7 +445,9 @@ export class SriController {
     if (!result) {
       throw new NotFoundException(`Comprobante ${claveAcceso} no encontrado`);
     }
-    return result;
+    // El DTO declara texto donde llegan fechas y columnas opcionales; el JSON
+    // de la respuesta no cambia
+    return result as unknown as ComprobanteDetalladoDto;
   }
 
   @Get('comprobantes/:claveAcceso/xml')

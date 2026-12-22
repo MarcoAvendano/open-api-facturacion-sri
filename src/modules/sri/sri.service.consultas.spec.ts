@@ -4,7 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SriService } from './sri.service';
 import { SriSoapClient } from './services';
-import { SriRepositoryService } from './services/sri-repository.service';
+import {
+  SriRepositoryService,
+  type ComprobanteConDetalles,
+  type ComprobanteListado,
+  type DetalleResumen,
+} from './services/sri-repository.service';
 import { XmlStorageService } from './services/xml-storage.service';
 import { XmlBuilderService } from './services';
 import { DatabaseService } from '../../database';
@@ -39,6 +44,7 @@ describe('SriService — Consultas', () => {
             findInfoAdicionalByComprobanteId: jest.fn(),
             findXmlAutorizado: jest.fn(),
             findXmlByComprobanteId: jest.fn(),
+            existsRetencionIsd: jest.fn().mockResolvedValue(false),
             updateComprobante: jest.fn(),
             saveXml: jest.fn(),
           },
@@ -138,7 +144,7 @@ describe('SriService — Consultas', () => {
       num_autorizacion: `AUTH-${i + 1}`,
       created_at: new Date(`2026-02-0${i + 1 < 10 ? i + 1 : 1}`),
       updated_at: new Date(),
-    }));
+    })) as unknown as ComprobanteListado[];
 
     it('U-LIST-01: sin filtros, page=1, limit=20 retorna data con meta', async () => {
       repository.findComprobantes.mockResolvedValue({
@@ -556,7 +562,7 @@ describe('SriService — Consultas', () => {
       created_at: new Date(),
       updated_at: new Date(),
       xml_disponible: true,
-    };
+    } as unknown as ComprobanteConDetalles;
 
     const mockDetalles = [
       {
@@ -568,7 +574,7 @@ describe('SriService — Consultas', () => {
         descuento: '0',
         subtotal: '100.00',
       },
-    ];
+    ] as unknown as DetalleResumen[];
 
     const mockInfoAdicional = [{ nombre: 'Email', valor: 'test@test.com' }];
 
@@ -580,7 +586,7 @@ describe('SriService — Consultas', () => {
       );
 
       const result = await service.obtenerComprobante(
-        mockComprobante.clave_acceso,
+        mockComprobante.clave_acceso!,
       );
 
       expect(result).not.toBeNull();
@@ -624,11 +630,11 @@ describe('SriService — Consultas', () => {
           descuento: '0',
           subtotal: '100',
         },
-      ]);
+      ] as unknown as DetalleResumen[]);
       repository.findInfoAdicionalByComprobanteId.mockResolvedValue([]);
 
       const result = await service.obtenerComprobante(
-        mockComprobante.clave_acceso,
+        mockComprobante.clave_acceso!,
       );
 
       expect(result!.detalles).toHaveLength(2);
@@ -643,7 +649,7 @@ describe('SriService — Consultas', () => {
       repository.findInfoAdicionalByComprobanteId.mockResolvedValue([]);
 
       const result = await service.obtenerComprobante(
-        mockComprobante.clave_acceso,
+        mockComprobante.clave_acceso!,
       );
 
       expect(result!.infoAdicional).toEqual([]);
@@ -658,7 +664,7 @@ describe('SriService — Consultas', () => {
       repository.findInfoAdicionalByComprobanteId.mockResolvedValue([]);
 
       const result = await service.obtenerComprobante(
-        mockComprobante.clave_acceso,
+        mockComprobante.clave_acceso!,
       );
 
       expect(result!.xmlDisponible).toBe(true);
@@ -674,7 +680,7 @@ describe('SriService — Consultas', () => {
       repository.findInfoAdicionalByComprobanteId.mockResolvedValue([]);
 
       const result = await service.obtenerComprobante(
-        mockComprobante.clave_acceso,
+        mockComprobante.clave_acceso!,
       );
 
       expect(result!.xmlDisponible).toBe(false);
