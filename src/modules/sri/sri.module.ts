@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
 import { SriController } from './sri.controller';
+import { AnulacionesRepository } from './anulaciones.repository';
 import { CatalogosVigentesRepository } from './catalogos-vigentes.repository';
 import { CatalogosController } from './catalogos.controller';
 import { SriService } from './sri.service';
@@ -48,6 +49,7 @@ import { RideService } from './services/ride.service';
     RetencionService,
     GuiaRemisionService,
     SriRepositoryService,
+    AnulacionesRepository,
     XmlStorageService,
     ClaveAccesoService,
     XmlBuilderService,

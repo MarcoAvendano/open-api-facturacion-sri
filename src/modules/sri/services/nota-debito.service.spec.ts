@@ -33,9 +33,7 @@ describe('NotaDebitoService — Emisión', () => {
   let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
   let eventEmitter: jest.Mocked<EventEmitter2>;
 
-  const mockClient = {
-    query: jest.fn().mockResolvedValue({ rows: [{ id: 'row-uuid-1' }] }),
-  };
+  const mockTx = {};
 
   const PROVEEDOR_RUC = '1790012345001';
   // Transaction boundaries, to tell which calls ran inside one
@@ -109,7 +107,7 @@ describe('NotaDebitoService — Emisión', () => {
       ['createTotales', repository.createTotales],
       ['saveXml', repository.saveXml],
       ['createInfoAdicional', repository.createInfoAdicional],
-      ['query', mockClient.query],
+      ['createMotivosNotaDebito', repository.createMotivosNotaDebito],
       ['generate', claveAccesoService.generate],
       ['build', xmlBuilderService.buildNotaDebito],
       ['sign', xmlSignerService.signXmlForEmisor],
@@ -128,18 +126,19 @@ describe('NotaDebitoService — Emisión', () => {
       .map((step) => step.name);
   }
 
-  /** Every write of the comprobante must use the transaction's client */
-  function expectWritesOnClient(): void {
+  /** Every write of the comprobante must use the transaction */
+  function expectWritesOnTx(): void {
     for (const write of [
       repository.createComprobante,
       repository.createTotales,
       repository.createInfoAdicional,
       repository.saveXml,
+      repository.createMotivosNotaDebito,
     ]) {
       const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
         .mock;
       expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockTx);
     }
   }
 
@@ -205,6 +204,7 @@ describe('NotaDebitoService — Emisión', () => {
               .fn()
               .mockResolvedValue([{ id: 'info-uuid-1' }]),
             saveXml: jest.fn().mockResolvedValue(undefined),
+            createMotivosNotaDebito: jest.fn().mockResolvedValue([]),
           },
         },
         {
@@ -268,7 +268,7 @@ describe('NotaDebitoService — Emisión', () => {
       async (fn: (client: unknown) => Promise<never>) => {
         tx.begin();
         try {
-          const value = await fn(mockClient);
+          const value = await fn(mockTx);
           tx.commit();
           return value;
         } catch (error) {
@@ -311,15 +311,15 @@ describe('NotaDebitoService — Emisión', () => {
       'send',
       'begin',
       'createComprobante',
-      'query',
-      'query',
+      'createMotivosNotaDebito',
+      'createMotivosNotaDebito',
       'createTotales',
       'saveAllXmls',
       'saveXml',
       'createInfoAdicional',
       'commit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
       'pe-uuid-1',
       '05',
@@ -345,7 +345,7 @@ describe('NotaDebitoService — Emisión', () => {
         fecha_emision: '2026-02-07',
         estado: 'AUTORIZADO',
       }),
-      mockClient,
+      mockTx,
     );
     expect(repository.saveXml).toHaveBeenCalledWith(
       {
@@ -353,16 +353,28 @@ describe('NotaDebitoService — Emisión', () => {
         xml_firmado_path: '/xmls/firmado/test.xml',
         xml_autorizado_path: undefined,
       },
-      mockClient,
+      mockTx,
     );
-    expect(mockClient.query.mock.calls).toEqual([
+    expect(repository.createMotivosNotaDebito.mock.calls).toEqual([
       [
-        expect.stringContaining('INSERT INTO motivos_nota_debito'),
-        ['comp-uuid-1', 'Interés por mora', 10],
+        [
+          {
+            comprobante_id: 'comp-uuid-1',
+            razon: 'Interés por mora',
+            valor: 10,
+          },
+        ],
+        mockTx,
       ],
       [
-        expect.stringContaining('INSERT INTO motivos_nota_debito'),
-        ['comp-uuid-1', 'Gasto de cobranza', 5],
+        [
+          {
+            comprobante_id: 'comp-uuid-1',
+            razon: 'Gasto de cobranza',
+            valor: 5,
+          },
+        ],
+        mockTx,
       ],
     ]);
   });
@@ -388,7 +400,7 @@ describe('NotaDebitoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -413,7 +425,7 @@ describe('NotaDebitoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -485,7 +497,7 @@ describe('NotaDebitoService — Emisión', () => {
     );
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000123' }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -622,7 +634,7 @@ describe('NotaDebitoService — Emisión', () => {
       'rollback',
       'emit',
     ]);
-    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockTx);
   });
 
   // ==========================================
@@ -650,7 +662,7 @@ describe('NotaDebitoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
-      mockClient,
+      mockTx,
     );
   });
 

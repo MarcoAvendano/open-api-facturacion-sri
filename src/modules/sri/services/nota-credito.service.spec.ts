@@ -33,9 +33,7 @@ describe('NotaCreditoService — Emisión', () => {
   let eventEmitter: jest.Mocked<EventEmitter2>;
   let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
 
-  const mockClient = {
-    query: jest.fn().mockResolvedValue({ rows: [{ id: 'row-uuid-1' }] }),
-  };
+  const mockTx = {};
 
   const PROVEEDOR_RUC = '1790012345001';
   // Transaction boundaries, to tell which calls ran inside one
@@ -117,7 +115,6 @@ describe('NotaCreditoService — Emisión', () => {
       ['createTotales', repository.createTotales],
       ['saveXml', repository.saveXml],
       ['createInfoAdicional', repository.createInfoAdicional],
-      ['query', mockClient.query],
       ['generate', claveAccesoService.generate],
       ['build', xmlBuilderService.buildNotaCredito],
       ['sign', xmlSignerService.signXmlForEmisor],
@@ -136,8 +133,8 @@ describe('NotaCreditoService — Emisión', () => {
       .map((step) => step.name);
   }
 
-  /** Every write of the comprobante must use the transaction's client */
-  function expectWritesOnClient(): void {
+  /** Every write of the comprobante must use the transaction */
+  function expectWritesOnTx(): void {
     for (const write of [
       repository.createComprobante,
       repository.createDetalles,
@@ -149,7 +146,7 @@ describe('NotaCreditoService — Emisión', () => {
       const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
         .mock;
       expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockTx);
     }
   }
 
@@ -283,7 +280,7 @@ describe('NotaCreditoService — Emisión', () => {
       async (fn: (client: unknown) => Promise<never>) => {
         tx.begin();
         try {
-          const value = await fn(mockClient);
+          const value = await fn(mockTx);
           tx.commit();
           return value;
         } catch (error) {
@@ -334,7 +331,7 @@ describe('NotaCreditoService — Emisión', () => {
       'createInfoAdicional',
       'commit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
       'pe-uuid-1',
       '04',
@@ -360,7 +357,7 @@ describe('NotaCreditoService — Emisión', () => {
         fecha_emision: '2026-02-07',
         estado: 'AUTORIZADO',
       }),
-      mockClient,
+      mockTx,
     );
     expect(repository.saveXml).toHaveBeenCalledWith(
       {
@@ -368,7 +365,7 @@ describe('NotaCreditoService — Emisión', () => {
         xml_firmado_path: '/xmls/firmado/test.xml',
         xml_autorizado_path: undefined,
       },
-      mockClient,
+      mockTx,
     );
   });
 
@@ -393,7 +390,7 @@ describe('NotaCreditoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -418,7 +415,7 @@ describe('NotaCreditoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -490,7 +487,7 @@ describe('NotaCreditoService — Emisión', () => {
     );
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000123' }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -613,7 +610,7 @@ describe('NotaCreditoService — Emisión', () => {
       'rollback',
       'emit',
     ]);
-    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockTx);
   });
 
   // ==========================================
@@ -641,7 +638,7 @@ describe('NotaCreditoService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -740,7 +737,7 @@ describe('NotaCreditoService — Emisión', () => {
             valor: PROVEEDOR_RUC,
           },
         ],
-        mockClient,
+        mockTx,
       ],
     ]);
   });

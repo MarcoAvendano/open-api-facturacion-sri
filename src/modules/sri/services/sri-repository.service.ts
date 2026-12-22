@@ -8,8 +8,10 @@ import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { and, asc, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
-import { PoolClient } from 'pg';
-import { DatabaseService } from '../../../database';
+import {
+  DatabaseService,
+  type OrmTx,
+} from '../../../database/database.service';
 import { pgInput, pgRowCount } from '../../../database/column-types';
 import {
   catalogo_retenciones,
@@ -20,38 +22,44 @@ import {
   comprobante_totales,
   comprobante_xmls,
   comprobantes,
+  detalles_adicionales,
   emisores,
   establecimientos,
+  guia_destinatarios,
+  guia_detalles,
   info_adicional,
+  motivos_nota_debito,
   puntos_emision,
+  secuenciales,
   sistema_config,
+  type ComprobanteDetallesInsert,
   type ComprobanteDetallesSelect,
+  type ComprobanteImpuestosInsert,
   type ComprobanteImpuestosSelect,
+  type ComprobantePagosInsert,
   type ComprobantePagosSelect,
+  type ComprobanteRetencionesInsert,
+  type ComprobanteRetencionesSelect,
+  type ComprobantesInsert,
   type ComprobantesSelect,
+  type ComprobanteTotalesInsert,
   type ComprobanteTotalesSelect,
+  type ComprobanteXmlsInsert,
   type ComprobanteXmlsSelect,
+  type DetallesAdicionalesInsert,
+  type DetallesAdicionalesSelect,
   type EmisoresSelect,
   type EstablecimientosSelect,
+  type GuiaDestinatariosInsert,
+  type GuiaDestinatariosSelect,
+  type GuiaDetallesInsert,
+  type GuiaDetallesSelect,
+  type InfoAdicionalInsert,
   type InfoAdicionalSelect,
+  type MotivosNotaDebitoInsert,
+  type MotivosNotaDebitoSelect,
   type PuntosEmisionSelect,
 } from '../../../database/schema';
-import {
-  ComprobanteRecord,
-  DetalleRecord,
-  ImpuestoRecord,
-  TotalRecord,
-  PagoRecord,
-  RetencionRecord,
-  ImpuestoDocSustentoRecord,
-  XmlRecord,
-  InfoAdicionalRecord,
-  DetalleAdicionalRecord,
-  DestinatarioGuiaRecord,
-  DetalleGuiaRecord,
-  MotivoNotaDebitoRecord,
-} from '../interfaces/repository.interface';
-
 /** Columnas de las tablas unidas: `null` si el LEFT JOIN no encuentra fila. */
 type Unida<T> = { [K in keyof T]: T[K] | null };
 
@@ -153,6 +161,124 @@ export type PuntoEmisionIds = {
   establecimiento_id: string;
 };
 
+/**
+ * Fila a escribir: admite números en las columnas `numeric` y fechas en texto,
+ * que PostgreSQL convierte (ver `pgInput`).
+ */
+type Entrada<I, Numeros extends keyof I, Fechas extends keyof I = never> = {
+  [K in keyof I]: K extends Numeros
+    ? I[K] | number
+    : K extends Fechas
+      ? I[K] | string
+      : I[K];
+};
+
+export type ComprobanteNuevo = Entrada<
+  ComprobantesInsert,
+  | 'total_sin_impuestos'
+  | 'total_descuento'
+  | 'importe_total'
+  | 'propina'
+  | 'valor_modificacion',
+  | 'fecha_emision'
+  | 'fecha_autorizacion'
+  | 'doc_modificado_fecha'
+  | 'fecha_ini_transporte'
+  | 'fecha_fin_transporte'
+>;
+
+export type ComprobanteCambios = Partial<ComprobanteNuevo>;
+
+export type DetalleNuevo = Entrada<
+  ComprobanteDetallesInsert,
+  'cantidad' | 'precio_unitario' | 'descuento' | 'precio_total_sin_impuesto'
+>;
+
+export type ImpuestoNuevo = Entrada<
+  ComprobanteImpuestosInsert,
+  'tarifa' | 'base_imponible' | 'valor'
+>;
+
+export type TotalNuevo = Entrada<
+  ComprobanteTotalesInsert,
+  | 'descuento_adicional'
+  | 'base_imponible'
+  | 'tarifa'
+  | 'valor'
+  | 'valor_devolucion_iva'
+>;
+
+export type PagoNuevo = Entrada<ComprobantePagosInsert, 'total'>;
+
+export type RetencionNueva = Entrada<
+  ComprobanteRetencionesInsert,
+  | 'base_imponible'
+  | 'porcentaje_retener'
+  | 'valor_retenido'
+  | 'total_sin_impuestos'
+  | 'importe_total',
+  'fecha_emision_doc_sustento'
+>;
+
+export type MotivoNuevo = Entrada<MotivosNotaDebitoInsert, 'valor'>;
+
+export type DestinatarioGuiaNuevo = Entrada<
+  GuiaDestinatariosInsert,
+  never,
+  'fecha_emision_doc_sustento'
+>;
+
+export type DetalleGuiaNuevo = Entrada<GuiaDetallesInsert, 'cantidad'>;
+
+export type XmlNuevo = Pick<
+  ComprobanteXmlsInsert,
+  'comprobante_id' | 'xml_firmado_path' | 'xml_autorizado_path'
+>;
+
+/**
+ * Cada valor viaja tal como llega y lo convierte PostgreSQL. `undefined` se
+ * omite: la columna toma su valor por defecto.
+ */
+function tal<Fila>(row: object): Fila {
+  return Object.fromEntries(
+    Object.entries(row)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, pgInput(value as string | null)]),
+  ) as Fila;
+}
+
+/**
+ * INSERT múltiple, en lotes que caben en el límite de parámetros de
+ * PostgreSQL. Si una columna viene en alguna fila, en las demás se escribe NULL
+ * y no su valor por defecto. Sin filas no escribe nada.
+ */
+async function enLotes<Fila, Row>(
+  records: object[],
+  insertar: (lote: Fila[]) => Promise<Row[]>,
+): Promise<Row[]> {
+  const columnas = [
+    ...new Set(
+      records.flatMap((record) =>
+        Object.entries(record)
+          .filter(([, value]) => value !== undefined)
+          .map(([key]) => key),
+      ),
+    ),
+  ];
+  const porLote = Math.max(1, Math.floor(65535 / columnas.length));
+  const rows: Row[] = [];
+  for (let i = 0; i < records.length; i += porLote) {
+    const lote = records.slice(i, i + porLote).map((record) => {
+      const fila = record as Record<string, unknown>;
+      return tal<Fila>(
+        Object.fromEntries(columnas.map((k) => [k, fila[k] ?? null])),
+      );
+    });
+    rows.push(...(await insertar(lote)));
+  }
+  return rows;
+}
+
 @Injectable()
 export class SriRepositoryService {
   private readonly logger = new Logger(SriRepositoryService.name);
@@ -162,99 +288,6 @@ export class SriRepositoryService {
   // Migrado de Map in-memory para consistencia multi-instancia.
   // ==========================================
   private readonly CACHE_TTL_MS: number;
-
-  // Whitelist de tablas permitidas para bulkInsert
-  private static readonly ALLOWED_TABLES = new Set([
-    'comprobantes',
-    'comprobante_detalles',
-    'comprobante_impuestos',
-    'comprobante_totales',
-    'comprobante_pagos',
-    'comprobante_retenciones',
-    'impuestos_doc_sustento',
-    'comprobante_xmls',
-    'info_adicional',
-    'detalles_adicionales',
-    'destinatarios_guia',
-    'detalles_guia',
-    'motivos_nota_debito',
-  ]);
-
-  // Regex para validar identificadores SQL
-  private static readonly SAFE_IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-
-  /**
-   * Helper: Bulk INSERT multi-row to reduce N+1 queries to 1 query.
-   * Computes the union of all defined keys across all records to handle
-   * optional fields that may only appear in some records.
-   * Identifiers sanitized against SQL injection.
-   */
-  private async bulkInsert<T extends Record<string, any>>(
-    table: string,
-    records: T[],
-    client?: PoolClient,
-  ): Promise<T[]> {
-    if (records.length === 0) return [];
-
-    // Validar tabla contra whitelist
-    if (!SriRepositoryService.ALLOWED_TABLES.has(table)) {
-      throw new Error(
-        `Tabla no permitida para bulkInsert: "${table}". Solo se permiten tablas del catálogo SRI.`,
-      );
-    }
-
-    const queryFn = client
-      ? client.query.bind(client)
-      : this.db.query.bind(this.db);
-
-    // Union of all defined keys across all records
-    const allKeys = new Set<string>();
-    for (const rec of records) {
-      for (const k of Object.keys(rec)) {
-        if (rec[k] !== undefined) allKeys.add(k);
-      }
-    }
-    const keys = Array.from(allKeys);
-
-    // Validar cada columna contra el regex
-    for (const k of keys) {
-      if (!SriRepositoryService.SAFE_IDENTIFIER.test(k)) {
-        throw new Error(
-          `Nombre de columna no válido: "${k}". Solo se permiten letras, números y guión bajo.`,
-        );
-      }
-    }
-
-    const columns = keys.join(', ');
-
-    const MAX_PG_PARAMS = 65535;
-    const MAX_ROWS = Math.max(1, Math.floor(MAX_PG_PARAMS / keys.length));
-    const allResults: T[] = [];
-
-    for (let i = 0; i < records.length; i += MAX_ROWS) {
-      const batch = records.slice(i, i + MAX_ROWS);
-      const values: any[] = [];
-      const rowPlaceholders: string[] = [];
-
-      for (let j = 0; j < batch.length; j++) {
-        const rowValues = keys.map((k) => batch[j][k] ?? null);
-        const base = j * keys.length;
-        const placeholders = keys
-          .map((_, kIndex) => `$${base + kIndex + 1}`)
-          .join(', ');
-        rowPlaceholders.push(`(${placeholders})`);
-        values.push(...rowValues);
-      }
-
-      const result = await queryFn(
-        `INSERT INTO ${table} (${columns}) VALUES ${rowPlaceholders.join(', ')} RETURNING *`,
-        values,
-      );
-      allResults.push(...result.rows);
-    }
-
-    return allResults;
-  }
 
   constructor(
     private readonly db: DatabaseService,
@@ -339,26 +372,29 @@ export class SriRepositoryService {
   // SECUENCIAL METHODS
   // ==========================================
 
+  /** Upsert en una sola sentencia: no hay carrera entre dos emisiones. */
   async getNextSecuencial(
     puntoEmisionId: string,
     tipoComprobante: string,
-    client?: PoolClient,
+    tx?: OrmTx,
   ): Promise<string> {
-    const queryFn = client
-      ? client.query.bind(client)
-      : this.db.query.bind(this.db);
+    const [row] = await (tx ?? this.db.orm)
+      .insert(secuenciales)
+      .values({
+        punto_emision_id: puntoEmisionId,
+        tipo_comprobante: tipoComprobante,
+        ultimo_secuencial: 1,
+      })
+      .onConflictDoUpdate({
+        target: [secuenciales.punto_emision_id, secuenciales.tipo_comprobante],
+        set: {
+          ultimo_secuencial: sql`${secuenciales.ultimo_secuencial} + 1`,
+          updated_at: sql`now()`,
+        },
+      })
+      .returning({ ultimo_secuencial: secuenciales.ultimo_secuencial });
 
-    // Atomic upsert: INSERT or UPDATE in a single query to prevent race conditions
-    const result = await queryFn(
-      `INSERT INTO secuenciales (punto_emision_id, tipo_comprobante, ultimo_secuencial)
-       VALUES ($1, $2, 1)
-       ON CONFLICT (punto_emision_id, tipo_comprobante) 
-       DO UPDATE SET ultimo_secuencial = secuenciales.ultimo_secuencial + 1, updated_at = NOW()
-       RETURNING ultimo_secuencial`,
-      [puntoEmisionId, tipoComprobante],
-    );
-
-    return String(result.rows[0].ultimo_secuencial).padStart(9, '0');
+    return String(row.ultimo_secuencial).padStart(9, '0');
   }
 
   // ==========================================
@@ -366,61 +402,28 @@ export class SriRepositoryService {
   // ==========================================
 
   async createComprobante(
-    data: ComprobanteRecord,
-    client?: PoolClient,
-  ): Promise<ComprobanteRecord> {
-    const queryFn = client
-      ? client.query.bind(client)
-      : this.db.query.bind(this.db);
-
-    const keys = Object.keys(data).filter((k) => data[k] !== undefined);
-
-    // Validar columnas
-    for (const k of keys) {
-      if (!SriRepositoryService.SAFE_IDENTIFIER.test(k)) {
-        throw new Error(`Nombre de columna no válido: "${k}"`);
-      }
-    }
-
-    const values = keys.map((k) => data[k]);
-    const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
-    const columns = keys.join(', ');
-
-    const result = await queryFn(
-      `INSERT INTO comprobantes (${columns}) VALUES (${placeholders}) RETURNING *`,
-      values,
-    );
-
-    return result.rows[0];
+    data: ComprobanteNuevo,
+    tx?: OrmTx,
+  ): Promise<ComprobantesSelect> {
+    const [row] = await (tx ?? this.db.orm)
+      .insert(comprobantes)
+      .values(tal<ComprobantesInsert>(data))
+      .returning();
+    return row;
   }
 
+  /** `undefined` si no hay comprobante con ese id. */
   async updateComprobante(
     id: string,
-    data: Partial<ComprobanteRecord>,
-    client?: PoolClient,
-  ): Promise<ComprobanteRecord> {
-    const queryFn = client
-      ? client.query.bind(client)
-      : this.db.query.bind(this.db);
-
-    const keys = Object.keys(data).filter((k) => data[k] !== undefined);
-
-    // Validar columnas
-    for (const k of keys) {
-      if (!SriRepositoryService.SAFE_IDENTIFIER.test(k)) {
-        throw new Error(`Nombre de columna no válido: "${k}"`);
-      }
-    }
-
-    const values = keys.map((k) => data[k]);
-    const setClause = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
-
-    const result = await queryFn(
-      `UPDATE comprobantes SET ${setClause}, updated_at = NOW() WHERE id = $${keys.length + 1} RETURNING *`,
-      [...values, id],
-    );
-
-    return result.rows[0];
+    data: ComprobanteCambios,
+    tx?: OrmTx,
+  ): Promise<ComprobantesSelect | undefined> {
+    const [row] = await (tx ?? this.db.orm)
+      .update(comprobantes)
+      .set({ ...tal<ComprobantesInsert>(data), updated_at: sql`now()` })
+      .where(eq(comprobantes.id, id))
+      .returning();
+    return row;
   }
 
   async findComprobanteByClaveAcceso(
@@ -433,153 +436,163 @@ export class SriRepositoryService {
     return comprobante ?? null;
   }
 
+  /**
+   * Lee el comprobante y lo bloquea hasta que termine la transacción, para que
+   * dos operaciones sobre él no se crucen.
+   */
+  async lockComprobanteByClaveAcceso(
+    claveAcceso: string,
+    tx: OrmTx,
+  ): Promise<ComprobantesSelect | null> {
+    const [comprobante] = await tx
+      .select()
+      .from(comprobantes)
+      .where(eq(comprobantes.clave_acceso, claveAcceso))
+      .for('no key update');
+    return comprobante ?? null;
+  }
+
   async updateComprobanteByClaveAcceso(
     claveAcceso: string,
-    data: Partial<ComprobanteRecord>,
-  ): Promise<ComprobanteRecord | null> {
-    const keys = Object.keys(data).filter((k) => data[k] !== undefined);
-    for (const k of keys) {
-      if (!SriRepositoryService.SAFE_IDENTIFIER.test(k)) {
-        throw new Error(`Nombre de columna no válido: "${k}"`);
-      }
-    }
-    const values = keys.map((k) => data[k]);
-    const setClause = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
-    const result = await this.db.query(
-      `UPDATE comprobantes SET ${setClause}, updated_at = NOW() WHERE clave_acceso = $${keys.length + 1} RETURNING *`,
-      [...values, claveAcceso],
-    );
-    return result.rows.length > 0 ? result.rows[0] : null;
+    data: ComprobanteCambios,
+    tx?: OrmTx,
+  ): Promise<ComprobantesSelect | null> {
+    const [row] = await (tx ?? this.db.orm)
+      .update(comprobantes)
+      .set({ ...tal<ComprobantesInsert>(data), updated_at: sql`now()` })
+      .where(eq(comprobantes.clave_acceso, claveAcceso))
+      .returning();
+    return row ?? null;
   }
 
   // ==========================================
-  // DETALLES METHODS
+  // FILAS DEL COMPROBANTE
   // ==========================================
 
   async createDetalles(
-    detalles: DetalleRecord[],
-    client?: PoolClient,
-  ): Promise<DetalleRecord[]> {
-    return this.bulkInsert('comprobante_detalles', detalles, client);
+    detalles: DetalleNuevo[],
+    tx?: OrmTx,
+  ): Promise<ComprobanteDetallesSelect[]> {
+    return enLotes(detalles, (lote: ComprobanteDetallesInsert[]) =>
+      (tx ?? this.db.orm).insert(comprobante_detalles).values(lote).returning(),
+    );
   }
-
-  // ==========================================
-  // IMPUESTOS METHODS
-  // ==========================================
 
   async createImpuestos(
-    impuestos: ImpuestoRecord[],
-    client?: PoolClient,
-  ): Promise<ImpuestoRecord[]> {
-    return this.bulkInsert('comprobante_impuestos', impuestos, client);
+    impuestos: ImpuestoNuevo[],
+    tx?: OrmTx,
+  ): Promise<ComprobanteImpuestosSelect[]> {
+    return enLotes(impuestos, (lote: ComprobanteImpuestosInsert[]) =>
+      (tx ?? this.db.orm)
+        .insert(comprobante_impuestos)
+        .values(lote)
+        .returning(),
+    );
   }
-
-  // ==========================================
-  // TOTALES METHODS
-  // ==========================================
 
   async createTotales(
-    totales: TotalRecord[],
-    client?: PoolClient,
-  ): Promise<TotalRecord[]> {
-    return this.bulkInsert('comprobante_totales', totales, client);
+    totales: TotalNuevo[],
+    tx?: OrmTx,
+  ): Promise<ComprobanteTotalesSelect[]> {
+    return enLotes(totales, (lote: ComprobanteTotalesInsert[]) =>
+      (tx ?? this.db.orm).insert(comprobante_totales).values(lote).returning(),
+    );
   }
-
-  // ==========================================
-  // PAGOS METHODS
-  // ==========================================
 
   async createPagos(
-    pagos: PagoRecord[],
-    client?: PoolClient,
-  ): Promise<PagoRecord[]> {
-    return this.bulkInsert('comprobante_pagos', pagos, client);
+    pagos: PagoNuevo[],
+    tx?: OrmTx,
+  ): Promise<ComprobantePagosSelect[]> {
+    return enLotes(pagos, (lote: ComprobantePagosInsert[]) =>
+      (tx ?? this.db.orm).insert(comprobante_pagos).values(lote).returning(),
+    );
   }
-
-  // ==========================================
-  // RETENCIONES METHODS
-  // ==========================================
 
   async createRetenciones(
-    retenciones: RetencionRecord[],
-    client?: PoolClient,
-  ): Promise<RetencionRecord[]> {
-    return this.bulkInsert('comprobante_retenciones', retenciones, client);
-  }
-
-  async createImpuestosDocSustento(
-    impuestos: ImpuestoDocSustentoRecord[],
-    client?: PoolClient,
-  ): Promise<ImpuestoDocSustentoRecord[]> {
-    return this.bulkInsert('impuestos_doc_sustento', impuestos, client);
-  }
-
-  // ==========================================
-  // XML METHODS
-  // ==========================================
-
-  async saveXml(data: XmlRecord, client?: PoolClient): Promise<XmlRecord> {
-    const queryFn = client
-      ? client.query.bind(client)
-      : this.db.query.bind(this.db);
-
-    const result = await queryFn(
-      `INSERT INTO comprobante_xmls (comprobante_id, xml_firmado_path, xml_autorizado_path)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (comprobante_id) DO UPDATE SET
-         xml_firmado_path = COALESCE($2, comprobante_xmls.xml_firmado_path),
-         xml_autorizado_path = COALESCE($3, comprobante_xmls.xml_autorizado_path)
-       RETURNING *`,
-      [data.comprobante_id, data.xml_firmado_path, data.xml_autorizado_path],
+    retenciones: RetencionNueva[],
+    tx?: OrmTx,
+  ): Promise<ComprobanteRetencionesSelect[]> {
+    return enLotes(retenciones, (lote: ComprobanteRetencionesInsert[]) =>
+      (tx ?? this.db.orm)
+        .insert(comprobante_retenciones)
+        .values(lote)
+        .returning(),
     );
-    return result.rows[0];
   }
-
-  // ==========================================
-  // INFO ADICIONAL METHODS
-  // ==========================================
 
   async createInfoAdicional(
-    items: InfoAdicionalRecord[],
-    client?: PoolClient,
-  ): Promise<InfoAdicionalRecord[]> {
-    return this.bulkInsert('info_adicional', items, client);
+    items: InfoAdicionalInsert[],
+    tx?: OrmTx,
+  ): Promise<InfoAdicionalSelect[]> {
+    return enLotes(items, (lote: InfoAdicionalInsert[]) =>
+      (tx ?? this.db.orm).insert(info_adicional).values(lote).returning(),
+    );
   }
 
   async createDetallesAdicionales(
-    items: DetalleAdicionalRecord[],
-    client?: PoolClient,
-  ): Promise<DetalleAdicionalRecord[]> {
-    return this.bulkInsert('detalles_adicionales', items, client);
+    items: DetallesAdicionalesInsert[],
+    tx?: OrmTx,
+  ): Promise<DetallesAdicionalesSelect[]> {
+    return enLotes(items, (lote: DetallesAdicionalesInsert[]) =>
+      (tx ?? this.db.orm).insert(detalles_adicionales).values(lote).returning(),
+    );
   }
-
-  // ==========================================
-  // GUIA REMISION METHODS
-  // ==========================================
-
-  async createDestinatariosGuia(
-    destinatarios: DestinatarioGuiaRecord[],
-    client?: PoolClient,
-  ): Promise<DestinatarioGuiaRecord[]> {
-    return this.bulkInsert('destinatarios_guia', destinatarios, client);
-  }
-
-  async createDetallesGuia(
-    detalles: DetalleGuiaRecord[],
-    client?: PoolClient,
-  ): Promise<DetalleGuiaRecord[]> {
-    return this.bulkInsert('detalles_guia', detalles, client);
-  }
-
-  // ==========================================
-  // NOTA DEBITO METHODS
-  // ==========================================
 
   async createMotivosNotaDebito(
-    motivos: MotivoNotaDebitoRecord[],
-    client?: PoolClient,
-  ): Promise<MotivoNotaDebitoRecord[]> {
-    return this.bulkInsert('motivos_nota_debito', motivos, client);
+    motivos: MotivoNuevo[],
+    tx?: OrmTx,
+  ): Promise<MotivosNotaDebitoSelect[]> {
+    return enLotes(motivos, (lote: MotivosNotaDebitoInsert[]) =>
+      (tx ?? this.db.orm).insert(motivos_nota_debito).values(lote).returning(),
+    );
+  }
+
+  async createDestinatarioGuia(
+    data: DestinatarioGuiaNuevo,
+    tx?: OrmTx,
+  ): Promise<GuiaDestinatariosSelect> {
+    const [row] = await (tx ?? this.db.orm)
+      .insert(guia_destinatarios)
+      .values(tal<GuiaDestinatariosInsert>(data))
+      .returning();
+    return row;
+  }
+
+  async createDetalleGuia(
+    data: DetalleGuiaNuevo,
+    tx?: OrmTx,
+  ): Promise<GuiaDetallesSelect> {
+    const [row] = await (tx ?? this.db.orm)
+      .insert(guia_detalles)
+      .values(tal<GuiaDetallesInsert>(data))
+      .returning();
+    return row;
+  }
+
+  // ==========================================
+  // XML
+  // ==========================================
+
+  /** Guarda las rutas; una ausente no borra la que ya estaba. */
+  async saveXml(data: XmlNuevo, tx?: OrmTx): Promise<ComprobanteXmlsSelect> {
+    const firmado = data.xml_firmado_path ?? null;
+    const autorizado = data.xml_autorizado_path ?? null;
+    const [row] = await (tx ?? this.db.orm)
+      .insert(comprobante_xmls)
+      .values({
+        comprobante_id: data.comprobante_id,
+        xml_firmado_path: firmado,
+        xml_autorizado_path: autorizado,
+      })
+      .onConflictDoUpdate({
+        target: comprobante_xmls.comprobante_id,
+        set: {
+          xml_firmado_path: sql`coalesce(${sql.param(firmado)}, ${comprobante_xmls.xml_firmado_path})`,
+          xml_autorizado_path: sql`coalesce(${sql.param(autorizado)}, ${comprobante_xmls.xml_autorizado_path})`,
+        },
+      })
+      .returning();
+    return row;
   }
 
   // ==========================================
@@ -587,9 +600,9 @@ export class SriRepositoryService {
   // ==========================================
 
   async executeInTransaction<T>(
-    callback: (client: PoolClient) => Promise<T>,
+    callback: (tx: OrmTx) => Promise<T>,
   ): Promise<T> {
-    return this.db.transaction(callback);
+    return this.db.transaction((_client, tx) => callback(tx));
   }
 
   // ==========================================

@@ -10,6 +10,7 @@ import { JwtAuthGuard } from '../../src/modules/auth/guards/jwt-auth.guard';
 import { UserRole, type JwtPayload } from '../../src/modules/auth/dto/auth.dto';
 import { EmisoresRepository } from '../../src/modules/emisores/emisores.repository';
 import { EmisoresService } from '../../src/modules/emisores/emisores.service';
+import { AnulacionesRepository } from '../../src/modules/sri/anulaciones.repository';
 import { SriRepositoryService } from '../../src/modules/sri/services/sri-repository.service';
 import { SriController } from '../../src/modules/sri/sri.controller';
 import { SriService } from '../../src/modules/sri/sri.service';
@@ -58,13 +59,18 @@ describe('Acceso a la anulación de comprobantes', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    db = await connectTestDatabase();
+    // Pool pequeño: una transacción que pida otra conexión se quedaría colgada
+    db = await connectTestDatabase({
+      DB_POOL_MAX: 2,
+      DB_CONNECTION_TIMEOUT: 5000,
+    });
     const module = await Test.createTestingModule({
       imports: [EventOwnerModule],
       controllers: [SriController],
       providers: [
         SriService,
         SriRepositoryService,
+        AnulacionesRepository,
         EmisoresService,
         EmisoresRepository,
         {
@@ -254,6 +260,165 @@ describe('Acceso a la anulación de comprobantes', () => {
         .expect(403);
       await responder(who, SOLICITUDES[key]).expect(400);
       expect(emit).not.toHaveBeenCalled();
+    },
+  );
+
+  const solicitudesDe = async (claveAcceso: string) =>
+    (
+      await db.query<{ estado: string; respondido_at: Date | null }>(
+        'SELECT estado, respondido_at FROM anulacion_solicitudes WHERE comprobante_clave_acceso = $1',
+        [claveAcceso],
+      )
+    ).rows;
+  const comprobanteDe = async (claveAcceso: string) =>
+    (
+      await db.query<{ estado: string; estado_sri: string | null }>(
+        'SELECT estado, estado_sri FROM comprobantes WHERE clave_acceso = $1',
+        [claveAcceso],
+      )
+    ).rows[0];
+  const emitidos = () => {
+    const emit = jest.spyOn(app.get(EventEmitter2), 'emit');
+    emit.mockClear();
+    return emit;
+  };
+
+  it.each([
+    ['aceptar contra rechazar', ['ACEPTADA', 'RECHAZADA']],
+    ['aceptar dos veces', ['ACEPTADA', 'ACEPTADA']],
+    [
+      'muchas respuestas a la vez',
+      ['RECHAZADA', 'ACEPTADA', 'RECHAZADA', 'ACEPTADA', 'ACEPTADA'],
+    ],
+  ])(
+    'respuestas simultáneas (%s): solo una vale y nada se contradice',
+    async (_caso, respuestas) => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        await db.query(
+          `UPDATE anulacion_solicitudes SET estado = 'PENDIENTE', respondido_at = NULL`,
+        );
+        await db.query(
+          `UPDATE comprobantes SET estado = 'PENDIENTE', estado_sri = NULL`,
+        );
+        const emit = emitidos();
+
+        const res = await Promise.all(
+          respuestas.map((respuesta) =>
+            http()
+              .post(`/sri/anulaciones/${SOLICITUDES.a}/responder`)
+              .set('x-user', 'a')
+              .send({ respuesta }),
+          ),
+        );
+
+        const exitos = res.filter((r) => r.status === 200);
+        expect(exitos).toHaveLength(1);
+        const final = (exitos[0].body as { estado: string }).estado;
+        for (const r of res.filter((r) => r.status !== 200)) {
+          expect(r.status).toBe(400);
+          expect((r.body as { message: string }).message).toBe(
+            `La solicitud ya fue respondida (estado: ${final})`,
+          );
+        }
+        expect(await solicitudesDe(CLAVES.a)).toEqual([
+          { estado: final, respondido_at: expect.any(Date) as Date },
+        ]);
+        expect((await comprobanteDe(CLAVES.a)).estado).toBe(
+          final === 'ACEPTADA' ? 'ANULADO' : 'PENDIENTE',
+        );
+        expect(emit).toHaveBeenCalledTimes(final === 'ACEPTADA' ? 1 : 0);
+      }
+    },
+  );
+
+  it.each([
+    ['con aceptación del receptor', '05', 'PENDIENTE', 'PENDIENTE'],
+    ['automáticas (receptor del exterior)', '08', 'ACEPTADA', 'ANULADO'],
+  ])(
+    'solicitudes simultáneas %s: solo se crea una',
+    async (_caso, tipoReceptor, solicitud, comprobante) => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        await db.query('DELETE FROM anulacion_solicitudes');
+        await db.query(
+          `UPDATE comprobantes SET estado = 'PENDIENTE', receptor_tipo_identificacion = $1`,
+          [tipoReceptor],
+        );
+        const emit = emitidos();
+
+        const res = await Promise.all(
+          Array.from({ length: 6 }, () =>
+            http()
+              .post(`/sri/comprobantes/${CLAVES.a}/solicitud-anulacion`)
+              .set('x-user', 'a')
+              .send({ motivo: 'x' }),
+          ),
+        );
+
+        expect(res.filter((r) => r.status === 201)).toHaveLength(1);
+        for (const r of res.filter((r) => r.status !== 201)) {
+          expect(r.status).toBe(400);
+          expect((r.body as { message: string }).message).toMatch(
+            solicitud === 'PENDIENTE'
+              ? /^Ya existe una solicitud de anulación pendiente \(ID: [0-9a-f-]{36}\) para este comprobante\.$/
+              : /^El comprobante ya está ANULADO$/,
+          );
+        }
+        expect((await solicitudesDe(CLAVES.a)).map((s) => s.estado)).toEqual([
+          solicitud,
+        ]);
+        expect((await comprobanteDe(CLAVES.a)).estado).toBe(comprobante);
+        expect(emit).toHaveBeenCalledTimes(comprobante === 'ANULADO' ? 1 : 0);
+      }
+    },
+  );
+
+  it('una solicitud vencida queda EXPIRADA y no anula el comprobante', async () => {
+    await db.query(
+      `UPDATE anulacion_solicitudes SET creado_at = now() - interval '40 days'`,
+    );
+    const res = await responder('a', SOLICITUDES.a).expect(400);
+
+    expect((res.body as { message: string }).message).toBe(
+      'El plazo de 5 días hábiles para responder ha expirado.',
+    );
+    expect((await solicitudesDe(CLAVES.a)).map((s) => s.estado)).toEqual([
+      'EXPIRADA',
+    ]);
+    expect((await comprobanteDe(CLAVES.a)).estado).toBe('AUTORIZADO');
+  });
+
+  it('si anular el comprobante falla, la solicitud sigue pendiente y no hay evento', async () => {
+    await db.query(
+      `CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS
+       $$ BEGIN RAISE EXCEPTION 'fallo forzado'; END $$`,
+    );
+    await db.query(
+      'CREATE TRIGGER falla BEFORE UPDATE ON comprobantes FOR EACH ROW EXECUTE FUNCTION falla()',
+    );
+    const emit = emitidos();
+    try {
+      await responder('a', SOLICITUDES.a).expect(500);
+    } finally {
+      await db.query('DROP FUNCTION falla() CASCADE');
+    }
+
+    expect((await solicitudesDe(CLAVES.a)).map((s) => s.estado)).toEqual([
+      'PENDIENTE',
+    ]);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it.each(['abc', '123', `${id(101)}x`, "' OR 1=1"])(
+    'un id de solicitud inválido (%s) responde 400 sin texto de PostgreSQL',
+    async (invalido) => {
+      for (const call of [responder, consultar]) {
+        const res = await call('a', encodeURIComponent(invalido)).expect(400);
+        expect(res.body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'Validation failed (uuid is expected)',
+        });
+      }
     },
   );
 

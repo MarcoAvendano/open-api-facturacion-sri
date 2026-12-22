@@ -16,6 +16,7 @@ import {
   UseInterceptors,
   UploadedFile,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -724,7 +725,7 @@ export class SriController {
     description: 'La solicitud ya fue respondida o expiró',
   })
   async responderSolicitudAnulacion(
-    @Param('solicitudId') solicitudId: string,
+    @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
     @Body() dto: RespuestaAnulacionDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<{
@@ -754,7 +755,7 @@ export class SriController {
   @ApiResponse({ status: 200, description: 'Estado de la solicitud' })
   @ApiResponse({ status: 404, description: 'Solicitud no encontrada' })
   async consultarSolicitudAnulacion(
-    @Param('solicitudId') solicitudId: string,
+    @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
     @CurrentUser() user: JwtPayload,
   ): Promise<{
     id: string;
@@ -763,10 +764,10 @@ export class SriController {
     emisorRuc: string;
     receptorIdentificacion: string;
     estado: string;
-    motivoSolicitud?: string;
-    respuestaMotivo?: string;
-    respondidoAt?: string;
-    creadoAt: string;
+    motivoSolicitud: string | null;
+    respuestaMotivo: string | null;
+    respondidoAt: Date | null;
+    creadoAt: Date | null;
   }> {
     this.logger.log(`GET /sri/anulaciones/${solicitudId}`);
     return this.findSolicitudAnulacion(solicitudId, user);

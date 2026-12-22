@@ -193,7 +193,7 @@ export class GuiaRemisionService {
     resultado: SriOperationResult,
   ): Promise<void> {
     try {
-      await this.repository.executeInTransaction(async (client) => {
+      await this.repository.executeInTransaction(async (tx) => {
         // 1. Create main comprobante record
         const comprobante = await this.repository.createComprobante(
           {
@@ -228,7 +228,7 @@ export class GuiaRemisionService {
               .reverse()
               .join('-'),
           },
-          client,
+          tx,
         );
 
         this.logger.log(`Guía de Remisión creada con ID: ${comprobante.id}`);
@@ -236,40 +236,37 @@ export class GuiaRemisionService {
         // 2. Create destinatarios and their detalles
         for (const dest of dto.destinatarios) {
           // Insert destinatario
-          const destResult = await client.query(
-            `INSERT INTO guia_destinatarios 
-             (comprobante_id, tipo_identificacion_destinatario, identificacion_destinatario, razon_social_destinatario, 
-              dir_destinatario, email_destinatario, motivo_traslado, cod_doc_sustento, num_doc_sustento, fecha_emision_doc_sustento)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             RETURNING id`,
-            [
-              comprobante.id,
-              dest.tipoIdentificacionDestinatario,
-              dest.identificacionDestinatario,
-              dest.razonSocialDestinatario,
-              dest.dirDestinatario,
-              dest.emailDestinatario,
-              dest.motivoTraslado,
-              dest.codDocSustento,
-              dest.numDocSustento,
-              dest.fechaEmisionDocSustento?.split('/').reverse().join('-'),
-            ],
+          const destinatario = await this.repository.createDestinatarioGuia(
+            {
+              comprobante_id: comprobante.id,
+              tipo_identificacion_destinatario:
+                dest.tipoIdentificacionDestinatario,
+              identificacion_destinatario: dest.identificacionDestinatario,
+              razon_social_destinatario: dest.razonSocialDestinatario,
+              dir_destinatario: dest.dirDestinatario,
+              email_destinatario: dest.emailDestinatario,
+              motivo_traslado: dest.motivoTraslado,
+              cod_doc_sustento: dest.codDocSustento,
+              num_doc_sustento: dest.numDocSustento,
+              fecha_emision_doc_sustento: dest.fechaEmisionDocSustento
+                ?.split('/')
+                .reverse()
+                .join('-'),
+            },
+            tx,
           );
-          const destinatarioId = destResult.rows[0].id;
 
           // Insert detalles for this destinatario
           for (const det of dest.detalles) {
-            await client.query(
-              `INSERT INTO guia_detalles 
-               (destinatario_id, codigo_interno, codigo_adicional, descripcion, cantidad)
-               VALUES ($1, $2, $3, $4, $5)`,
-              [
-                destinatarioId,
-                det.codigoInterno,
-                det.codigoAdicional,
-                det.descripcion,
-                det.cantidad,
-              ],
+            await this.repository.createDetalleGuia(
+              {
+                destinatario_id: destinatario.id,
+                codigo_interno: det.codigoInterno,
+                codigo_adicional: det.codigoAdicional,
+                descripcion: det.descripcion,
+                cantidad: det.cantidad,
+              },
+              tx,
             );
           }
         }
@@ -290,11 +287,11 @@ export class GuiaRemisionService {
         );
         await this.repository.saveXml(
           {
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             xml_firmado_path: xmlPaths.firmadoPath,
             xml_autorizado_path: xmlPaths.autorizadoPath,
           },
-          client,
+          tx,
         );
 
         // 4. Create info adicional
@@ -304,11 +301,11 @@ export class GuiaRemisionService {
         ) {
           await this.repository.createInfoAdicional(
             guiaRemision.infoAdicional.map((info) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               nombre: info.nombre,
               valor: info.valor,
             })),
-            client,
+            tx,
           );
         }
 

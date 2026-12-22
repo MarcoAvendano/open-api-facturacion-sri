@@ -33,9 +33,7 @@ describe('RetencionService — Emisión', () => {
   let eventEmitter: jest.Mocked<EventEmitter2>;
   let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
 
-  const mockClient = {
-    query: jest.fn().mockResolvedValue({ rows: [{ id: 'row-uuid-1' }] }),
-  };
+  const mockTx = {};
 
   const PROVEEDOR_RUC = '1790012345001';
   // Transaction boundaries, to tell which calls ran inside one
@@ -117,7 +115,7 @@ describe('RetencionService — Emisión', () => {
       ['createComprobante', repository.createComprobante],
       ['saveXml', repository.saveXml],
       ['createInfoAdicional', repository.createInfoAdicional],
-      ['query', mockClient.query],
+      ['createRetenciones', repository.createRetenciones],
       ['generate', claveAccesoService.generate],
       ['build', xmlBuilderService.buildRetencion],
       ['sign', xmlSignerService.signXmlForEmisor],
@@ -136,17 +134,18 @@ describe('RetencionService — Emisión', () => {
       .map((step) => step.name);
   }
 
-  /** Every write of the comprobante must use the transaction's client */
-  function expectWritesOnClient(): void {
+  /** Every write of the comprobante must use the transaction */
+  function expectWritesOnTx(): void {
     for (const write of [
       repository.createComprobante,
       repository.createInfoAdicional,
       repository.saveXml,
+      repository.createRetenciones,
     ]) {
       const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
         .mock;
       expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockTx);
     }
   }
 
@@ -211,6 +210,7 @@ describe('RetencionService — Emisión', () => {
               .fn()
               .mockResolvedValue([{ id: 'info-uuid-1' }]),
             saveXml: jest.fn().mockResolvedValue(undefined),
+            createRetenciones: jest.fn().mockResolvedValue([]),
           },
         },
         {
@@ -275,7 +275,7 @@ describe('RetencionService — Emisión', () => {
       async (fn: (client: unknown) => Promise<never>) => {
         tx.begin();
         try {
-          const value = await fn(mockClient);
+          const value = await fn(mockTx);
           tx.commit();
           return value;
         } catch (error) {
@@ -317,14 +317,14 @@ describe('RetencionService — Emisión', () => {
       'send',
       'begin',
       'createComprobante',
-      'query',
+      'createRetenciones',
       'saveAllXmls',
       'saveXml',
       'createInfoAdicional',
       'commit',
       'emit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
       'pe-uuid-1',
       '07',
@@ -350,7 +350,7 @@ describe('RetencionService — Emisión', () => {
         fecha_emision: '2026-02-07',
         estado: 'AUTORIZADO',
       }),
-      mockClient,
+      mockTx,
     );
     expect(repository.saveXml).toHaveBeenCalledWith(
       {
@@ -358,7 +358,7 @@ describe('RetencionService — Emisión', () => {
         xml_firmado_path: '/xmls/firmado/test.xml',
         xml_autorizado_path: undefined,
       },
-      mockClient,
+      mockTx,
     );
     expect(eventEmitter.emit.mock.calls).toEqual([
       [
@@ -373,9 +373,17 @@ describe('RetencionService — Emisión', () => {
         },
       ],
     ]);
-    expect(mockClient.query).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO comprobante_retenciones'),
-      expect.arrayContaining(['comp-uuid-1', '312', 20, '2026-02-01']),
+    expect(repository.createRetenciones).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          comprobante_id: 'comp-uuid-1',
+          codigo_retencion: '312',
+          valor_retenido: 20,
+          fecha_emision_doc_sustento: '2026-02-01',
+          pago_loc_ext: null,
+        }),
+      ],
+      mockTx,
     );
   });
 
@@ -400,7 +408,7 @@ describe('RetencionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
     expect(eventEmitter.emit.mock.calls).toEqual([
@@ -422,7 +430,7 @@ describe('RetencionService — Emisión', () => {
           valor: 'ERROR: Campo inválido',
         },
       ]),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -446,7 +454,7 @@ describe('RetencionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
     expect(eventEmitter.emit.mock.calls).toEqual([
@@ -468,7 +476,7 @@ describe('RetencionService — Emisión', () => {
           valor: 'ERROR: Firma inválida',
         },
       ]),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -539,7 +547,7 @@ describe('RetencionService — Emisión', () => {
     );
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000123' }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -676,7 +684,7 @@ describe('RetencionService — Emisión', () => {
       'rollback',
       'emit',
     ]);
-    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockTx);
   });
 
   // ==========================================
@@ -704,7 +712,7 @@ describe('RetencionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -792,7 +800,7 @@ describe('RetencionService — Emisión', () => {
             valor: PROVEEDOR_RUC,
           },
         ],
-        mockClient,
+        mockTx,
       ],
     ]);
   });

@@ -204,6 +204,28 @@ describe('PuntosEmisionService', () => {
       },
     );
 
+    it('debe aceptar que falte la dirección si el establecimiento ya existe', async () => {
+      await service.create('emisor-uuid-1', {
+        ...createDto,
+        direccionEstablecimiento: undefined,
+      });
+
+      expect(repository.createConSecuenciales).toHaveBeenCalledWith(
+        expect.objectContaining({ direccion: null }),
+      );
+    });
+
+    it('debe guardar la dirección sin espacios alrededor', async () => {
+      await service.create('emisor-uuid-1', {
+        ...createDto,
+        direccionEstablecimiento: '  Quito ',
+      });
+
+      expect(repository.createConSecuenciales).toHaveBeenCalledWith(
+        expect.objectContaining({ direccion: 'Quito' }),
+      );
+    });
+
     it('debe lanzar NotFoundException si el emisor no existe', async () => {
       repository.emisorExists.mockResolvedValueOnce(false);
 

@@ -33,7 +33,7 @@ describe('FacturaService — Emisión', () => {
   let eventEmitter: jest.Mocked<EventEmitter2>;
   let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
 
-  const mockClient = {};
+  const mockTx = {};
 
   const PROVEEDOR_RUC = '1790012345001';
   // Transaction boundaries, to tell which calls ran inside one
@@ -135,8 +135,8 @@ describe('FacturaService — Emisión', () => {
       .map((step) => step.name);
   }
 
-  /** Every write of the comprobante must use the transaction's client */
-  function expectWritesOnClient(): void {
+  /** Every write of the comprobante must use the transaction */
+  function expectWritesOnTx(): void {
     for (const write of [
       repository.createComprobante,
       repository.createDetalles,
@@ -149,7 +149,7 @@ describe('FacturaService — Emisión', () => {
       const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
         .mock;
       expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockTx);
     }
   }
 
@@ -285,7 +285,7 @@ describe('FacturaService — Emisión', () => {
       async (fn: (client: unknown) => Promise<never>) => {
         tx.begin();
         try {
-          const value = await fn(mockClient);
+          const value = await fn(mockTx);
           tx.commit();
           return value;
         } catch (error) {
@@ -341,11 +341,11 @@ describe('FacturaService — Emisión', () => {
       'commit',
       'emit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.getNextSecuencial).toHaveBeenCalledWith(
       'pe-uuid-1',
       '01',
-      mockClient,
+      mockTx,
     );
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000016' }),
@@ -365,7 +365,7 @@ describe('FacturaService — Emisión', () => {
         total_sin_impuestos: 200,
         importe_total: 224,
       }),
-      mockClient,
+      mockTx,
     );
     expect(repository.createInfoAdicional).toHaveBeenCalledWith(
       [
@@ -375,7 +375,7 @@ describe('FacturaService — Emisión', () => {
           valor: PROVEEDOR_RUC,
         },
       ],
-      mockClient,
+      mockTx,
     );
   });
 
@@ -404,7 +404,7 @@ describe('FacturaService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
-      mockClient,
+      mockTx,
     );
     expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
     expect(steps().slice(-2)).toEqual(['commit', 'emit']);
@@ -434,7 +434,7 @@ describe('FacturaService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
-      mockClient,
+      mockTx,
     );
     expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
     expect(steps().slice(-2)).toEqual(['commit', 'emit']);
@@ -475,14 +475,14 @@ describe('FacturaService — Emisión', () => {
       'createInfoAdicional',
       'commit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({
         clave_acceso: '0702202601092438363100110010010000000161245294013',
         estado: 'PENDIENTE',
         estado_sri: 'PENDIENTE',
       }),
-      mockClient,
+      mockTx,
     );
     expect(eventEmitter.emit).not.toHaveBeenCalled();
   });
@@ -562,7 +562,7 @@ describe('FacturaService — Emisión', () => {
     );
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000123' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.begin).toHaveBeenCalledTimes(1);
   });
@@ -841,7 +841,7 @@ describe('FacturaService — Emisión', () => {
       'emit',
       'rollback',
     ]);
-    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockTx);
   });
 
   // ==========================================
@@ -869,7 +869,7 @@ describe('FacturaService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
-      mockClient,
+      mockTx,
     );
   });
 });

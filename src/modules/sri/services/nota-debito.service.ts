@@ -204,7 +204,7 @@ export class NotaDebitoService {
     resultado: SriOperationResult,
   ): Promise<void> {
     try {
-      await this.repository.executeInTransaction(async (client) => {
+      await this.repository.executeInTransaction(async (tx) => {
         // 1. Create main comprobante record
         const comprobante = await this.repository.createComprobante(
           {
@@ -237,7 +237,7 @@ export class NotaDebitoService {
               .reverse()
               .join('-'),
           },
-          client,
+          tx,
         );
 
         this.logger.log(`Nota de Débito creada con ID: ${comprobante.id}`);
@@ -245,9 +245,15 @@ export class NotaDebitoService {
         // 2. Create motivos in motivos_nota_debito table
         if (dto.motivos && dto.motivos.length > 0) {
           for (const motivo of dto.motivos) {
-            await client.query(
-              `INSERT INTO motivos_nota_debito (comprobante_id, razon, valor) VALUES ($1, $2, $3)`,
-              [comprobante.id, motivo.razon, motivo.valor],
+            await this.repository.createMotivosNotaDebito(
+              [
+                {
+                  comprobante_id: comprobante.id,
+                  razon: motivo.razon,
+                  valor: motivo.valor,
+                },
+              ],
+              tx,
             );
           }
         }
@@ -256,13 +262,13 @@ export class NotaDebitoService {
         if (notaDebito.infoNotaDebito.impuestos) {
           await this.repository.createTotales(
             notaDebito.infoNotaDebito.impuestos.map((tot) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               codigo: tot.codigo,
               codigo_porcentaje: tot.codigoPorcentaje,
               base_imponible: tot.baseImponible,
               valor: tot.valor,
             })),
-            client,
+            tx,
           );
         }
 
@@ -282,22 +288,22 @@ export class NotaDebitoService {
         );
         await this.repository.saveXml(
           {
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             xml_firmado_path: xmlPaths.firmadoPath,
             xml_autorizado_path: xmlPaths.autorizadoPath,
           },
-          client,
+          tx,
         );
 
         // 5. Create info adicional
         if (notaDebito.infoAdicional && notaDebito.infoAdicional.length > 0) {
           await this.repository.createInfoAdicional(
             notaDebito.infoAdicional.map((info) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               nombre: info.nombre,
               valor: info.valor,
             })),
-            client,
+            tx,
           );
         }
 

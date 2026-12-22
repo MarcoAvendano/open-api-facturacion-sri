@@ -33,9 +33,7 @@ describe('GuiaRemisionService — Emisión', () => {
   let eventEmitter: jest.Mocked<EventEmitter2>;
   let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
 
-  const mockClient = {
-    query: jest.fn().mockResolvedValue({ rows: [{ id: 'row-uuid-1' }] }),
-  };
+  const mockTx = {};
 
   const PROVEEDOR_RUC = '1790012345001';
   // Transaction boundaries, to tell which calls ran inside one
@@ -109,7 +107,8 @@ describe('GuiaRemisionService — Emisión', () => {
       ['createComprobante', repository.createComprobante],
       ['saveXml', repository.saveXml],
       ['createInfoAdicional', repository.createInfoAdicional],
-      ['query', mockClient.query],
+      ['createDestinatarioGuia', repository.createDestinatarioGuia],
+      ['createDetalleGuia', repository.createDetalleGuia],
       ['generate', claveAccesoService.generate],
       ['build', xmlBuilderService.buildGuiaRemision],
       ['sign', xmlSignerService.signXmlForEmisor],
@@ -128,17 +127,19 @@ describe('GuiaRemisionService — Emisión', () => {
       .map((step) => step.name);
   }
 
-  /** Every write of the comprobante must use the transaction's client */
-  function expectWritesOnClient(): void {
+  /** Every write of the comprobante must use the transaction */
+  function expectWritesOnTx(): void {
     for (const write of [
       repository.createComprobante,
       repository.createInfoAdicional,
       repository.saveXml,
+      repository.createDestinatarioGuia,
+      repository.createDetalleGuia,
     ]) {
       const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
         .mock;
       expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockTx);
     }
   }
 
@@ -203,6 +204,12 @@ describe('GuiaRemisionService — Emisión', () => {
               .fn()
               .mockResolvedValue([{ id: 'info-uuid-1' }]),
             saveXml: jest.fn().mockResolvedValue(undefined),
+            createDestinatarioGuia: jest
+              .fn()
+              .mockResolvedValue({ id: 'row-uuid-1' }),
+            createDetalleGuia: jest
+              .fn()
+              .mockResolvedValue({ id: 'row-uuid-1' }),
           },
         },
         {
@@ -267,7 +274,7 @@ describe('GuiaRemisionService — Emisión', () => {
       async (fn: (client: unknown) => Promise<never>) => {
         tx.begin();
         try {
-          const value = await fn(mockClient);
+          const value = await fn(mockTx);
           tx.commit();
           return value;
         } catch (error) {
@@ -309,14 +316,14 @@ describe('GuiaRemisionService — Emisión', () => {
       'send',
       'begin',
       'createComprobante',
-      'query',
-      'query',
+      'createDestinatarioGuia',
+      'createDetalleGuia',
       'saveAllXmls',
       'saveXml',
       'createInfoAdicional',
       'commit',
     ]);
-    expectWritesOnClient();
+    expectWritesOnTx();
     expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
       'pe-uuid-1',
       '06',
@@ -342,7 +349,7 @@ describe('GuiaRemisionService — Emisión', () => {
         fecha_emision: '2026-02-07',
         estado: 'AUTORIZADO',
       }),
-      mockClient,
+      mockTx,
     );
     expect(repository.saveXml).toHaveBeenCalledWith(
       {
@@ -350,16 +357,28 @@ describe('GuiaRemisionService — Emisión', () => {
         xml_firmado_path: '/xmls/firmado/test.xml',
         xml_autorizado_path: undefined,
       },
-      mockClient,
+      mockTx,
     );
-    expect(mockClient.query.mock.calls).toEqual([
+    expect(repository.createDestinatarioGuia.mock.calls).toEqual([
       [
-        expect.stringContaining('INSERT INTO guia_destinatarios'),
-        expect.arrayContaining(['comp-uuid-1', '1710034065', 'Venta']),
+        expect.objectContaining({
+          comprobante_id: 'comp-uuid-1',
+          identificacion_destinatario: '1710034065',
+          motivo_traslado: 'Venta',
+        }),
+        mockTx,
       ],
+    ]);
+    expect(repository.createDetalleGuia.mock.calls).toEqual([
       [
-        expect.stringContaining('INSERT INTO guia_detalles'),
-        ['row-uuid-1', 'PROD001', undefined, 'Producto terminado', 10],
+        {
+          destinatario_id: 'row-uuid-1',
+          codigo_interno: 'PROD001',
+          codigo_adicional: undefined,
+          descripcion: 'Producto terminado',
+          cantidad: 10,
+        },
+        mockTx,
       ],
     ]);
   });
@@ -385,7 +404,7 @@ describe('GuiaRemisionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -410,7 +429,7 @@ describe('GuiaRemisionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
-      mockClient,
+      mockTx,
     );
     expect(tx.commit).toHaveBeenCalledTimes(1);
   });
@@ -482,7 +501,7 @@ describe('GuiaRemisionService — Emisión', () => {
     );
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000123' }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -585,7 +604,7 @@ describe('GuiaRemisionService — Emisión', () => {
       'rollback',
       'emit',
     ]);
-    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockTx);
   });
 
   // ==========================================
@@ -613,7 +632,7 @@ describe('GuiaRemisionService — Emisión', () => {
 
     expect(repository.createComprobante).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
-      mockClient,
+      mockTx,
     );
   });
 
@@ -696,7 +715,7 @@ describe('GuiaRemisionService — Emisión', () => {
             valor: PROVEEDOR_RUC,
           },
         ],
-        mockClient,
+        mockTx,
       ],
     ]);
   });
@@ -736,22 +755,36 @@ describe('GuiaRemisionService — Emisión', () => {
       ['1710034065', 'destinatario'],
       ['0200123453', 'destinatario'],
     ]);
-    expect(mockClient.query.mock.calls).toEqual([
+    expect(repository.createDestinatarioGuia.mock.calls).toEqual([
       [
-        expect.stringContaining('INSERT INTO guia_destinatarios'),
-        expect.arrayContaining(['1710034065']),
+        expect.objectContaining({
+          comprobante_id: 'comp-uuid-1',
+          identificacion_destinatario: '1710034065',
+        }),
+        mockTx,
       ],
       [
-        expect.stringContaining('INSERT INTO guia_detalles'),
-        expect.arrayContaining(['row-uuid-1', 'PROD001']),
+        expect.objectContaining({
+          comprobante_id: 'comp-uuid-1',
+          identificacion_destinatario: '0200123453',
+        }),
+        mockTx,
+      ],
+    ]);
+    expect(repository.createDetalleGuia.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          destinatario_id: 'row-uuid-1',
+          codigo_interno: 'PROD001',
+        }),
+        mockTx,
       ],
       [
-        expect.stringContaining('INSERT INTO guia_destinatarios'),
-        expect.arrayContaining(['0200123453']),
-      ],
-      [
-        expect.stringContaining('INSERT INTO guia_detalles'),
-        expect.arrayContaining(['row-uuid-1', 'PROD002']),
+        expect.objectContaining({
+          destinatario_id: 'row-uuid-1',
+          codigo_interno: 'PROD002',
+        }),
+        mockTx,
       ],
     ]);
   });

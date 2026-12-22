@@ -13,7 +13,7 @@ import {
 } from './services';
 import { SriRepositoryService } from './services/sri-repository.service';
 import { XmlStorageService } from './services/xml-storage.service';
-import { DatabaseService } from '../../database';
+import { AnulacionesRepository } from './anulaciones.repository';
 import { CreateFacturaDto } from './dto';
 import { TipoIdentificacion, FormaPago } from './constants';
 
@@ -117,10 +117,7 @@ describe('SriService — Emisión Factura', () => {
         },
         { provide: XmlBuilderService, useValue: { parseXml: jest.fn() } },
         { provide: 'BullQueue_sri-emision', useValue: emisionQueue },
-        {
-          provide: DatabaseService,
-          useValue: { query: jest.fn().mockResolvedValue({ rows: [] }) },
-        },
+        { provide: AnulacionesRepository, useValue: {} },
       ],
     }).compile();
 

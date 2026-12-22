@@ -1,6 +1,6 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { PoolClient } from 'pg';
+import type { OrmTx } from '../../../database/database.service';
 import { Decimal } from 'decimal.js';
 import { ClaveAccesoService } from './clave-acceso.service';
 import { XmlBuilderService } from './xml-builder.service';
@@ -92,15 +92,13 @@ export class FacturaService {
             `No se puede generar secuencial automático: punto de emisión ${dto.emisor.establecimiento}-${dto.emisor.puntoEmision} no encontrado para emisor ${dto.emisor.ruc}`,
           );
         }
-        secuencial = await this.repository.executeInTransaction(
-          async (client) => {
-            return this.repository.getNextSecuencial(
-              puntoEmisionInfo.punto_emision_id,
-              TipoComprobante.FACTURA,
-              client,
-            );
-          },
-        );
+        secuencial = await this.repository.executeInTransaction(async (tx) => {
+          return this.repository.getNextSecuencial(
+            puntoEmisionInfo.punto_emision_id,
+            TipoComprobante.FACTURA,
+            tx,
+          );
+        });
       }
 
       // ─── FASE 2: Fuera de transacción — Firma + Envío al SRI ───
@@ -153,7 +151,7 @@ export class FacturaService {
       } catch (error) {
         // El SRI no respondió — guardar como PENDIENTE para reintento posterior
         if (emisor && puntoEmisionInfo) {
-          await this.repository.executeInTransaction(async (client) => {
+          await this.repository.executeInTransaction(async (tx) => {
             await this.persistirFactura(
               dto,
               factura,
@@ -177,7 +175,7 @@ export class FacturaService {
                   },
                 ],
               },
-              client,
+              tx,
             );
           });
         }
@@ -186,7 +184,7 @@ export class FacturaService {
 
       // ─── FASE 3: Transacción corta (~5ms) — Solo persistir resultado ───
       if (emisor && puntoEmisionInfo) {
-        await this.repository.executeInTransaction(async (client) => {
+        await this.repository.executeInTransaction(async (tx) => {
           await this.persistirFactura(
             dto,
             factura,
@@ -199,7 +197,7 @@ export class FacturaService {
             xml,
             xmlFirmado,
             resultado,
-            client,
+            tx,
           );
         });
       }
@@ -349,7 +347,7 @@ export class FacturaService {
     xmlSinFirma: string,
     xmlFirmado: string,
     resultado: SriOperationResult,
-    client: PoolClient,
+    tx: OrmTx,
   ): Promise<void> {
     try {
       // 1. Create main comprobante record
@@ -380,7 +378,7 @@ export class FacturaService {
           receptor_telefono: dto.comprador.telefono,
           guia_remision: dto.guiaRemision,
         },
-        client,
+        tx,
       );
 
       this.logger.log(`Comprobante creado con ID: ${comprobante.id}`);
@@ -391,7 +389,7 @@ export class FacturaService {
         const detalleRecords = await this.repository.createDetalles(
           [
             {
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               codigo_principal: det.codigoPrincipal,
               codigo_auxiliar: det.codigoAuxiliar,
               descripcion: det.descripcion,
@@ -403,10 +401,10 @@ export class FacturaService {
               orden: i,
             },
           ],
-          client,
+          tx,
         );
 
-        const detalleId = detalleRecords[0].id!;
+        const detalleId = detalleRecords[0].id;
 
         // Create impuestos for this detalle
         if (det.impuestos && det.impuestos.length > 0) {
@@ -419,7 +417,7 @@ export class FacturaService {
               base_imponible: imp.baseImponible,
               valor: imp.valor,
             })),
-            client,
+            tx,
           );
         }
 
@@ -431,7 +429,7 @@ export class FacturaService {
               nombre: da.nombre,
               valor: da.valor,
             })),
-            client,
+            tx,
           );
         }
       }
@@ -440,7 +438,7 @@ export class FacturaService {
       if (factura.infoFactura.totalConImpuestos) {
         await this.repository.createTotales(
           factura.infoFactura.totalConImpuestos.map((tot) => ({
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             codigo: tot.codigo,
             codigo_porcentaje: tot.codigoPorcentaje,
             descuento_adicional: tot.descuentoAdicional,
@@ -449,7 +447,7 @@ export class FacturaService {
             valor: tot.valor,
             valor_devolucion_iva: tot.valorDevolucionIva,
           })),
-          client,
+          tx,
         );
       }
 
@@ -457,13 +455,13 @@ export class FacturaService {
       if (factura.infoFactura.pagos) {
         await this.repository.createPagos(
           factura.infoFactura.pagos.map((pago) => ({
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             forma_pago: pago.formaPago,
             total: pago.total,
             plazo: pago.plazo,
             unidad_tiempo: pago.unidadTiempo,
           })),
-          client,
+          tx,
         );
       }
 
@@ -483,22 +481,22 @@ export class FacturaService {
       );
       await this.repository.saveXml(
         {
-          comprobante_id: comprobante.id!,
+          comprobante_id: comprobante.id,
           xml_firmado_path: xmlPaths.firmadoPath,
           xml_autorizado_path: xmlPaths.autorizadoPath,
         },
-        client,
+        tx,
       );
 
       // 6. Create info adicional
       if (factura.infoAdicional && factura.infoAdicional.length > 0) {
         await this.repository.createInfoAdicional(
           factura.infoAdicional.map((info) => ({
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             nombre: info.nombre,
             valor: info.valor,
           })),
-          client,
+          tx,
         );
       }
 

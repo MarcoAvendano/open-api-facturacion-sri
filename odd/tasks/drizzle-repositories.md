@@ -50,7 +50,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T7b (S22) Address required for a new establishment. Inline.
 - [x] T7c (S23) Repair the emission specs. Worker.
 - [x] T8 (S24) (S5) `sri` reads.
-- [ ] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
+- [x] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
 ## Log
@@ -102,3 +102,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L45 Suspicion for T8 (S24): the pagination cursor is built from a JavaScript date (milliseconds) and compared with `created_at` (microseconds), so rows created in the same millisecond may be skipped between pages.
 - L46 T8: every read of `sri` is typed. Equivalence: 13,435 cases, 0 differences. L45 was real: with five rows in one millisecond, pages of 1, 2 and 3 lost 4, 3 and 2 rows; the query now uses the exact `created_at` of the cursor row, and cursors already issued still work.
 - L47 Found in T8, not changed, pending a user decision: (a) tenant leak: a non-SUPERADMIN without a tenant who lists comprobantes without `rucEmisor` gets those of every tenant (`sri.controller.ts`, `listarComprobantes`); (b) the RIDE prints 0 as the subtotal of every line (`ride.service.ts:200` reads a field the query calls `subtotal`); (c) the ISD check compares codes of different catalogs and probably never matches; (d) the sync passes an `offset` that is ignored, so it always reads the first batch; (e) a cursor with a bad date or id answers with a database error instead of 400.
+- L48 T9: no raw SQL and no `pg` type is left in `sri`. Equivalence: 167 cases, 5 differences, all intended: an update without fields no longer fails, and a failure in the middle of a cancellation now rolls back both the request and the comprobante. On pools of 2: 60 parallel sequentials unique and consecutive, exactly one success among simultaneous answers, exactly one request among six simultaneous ones. L4 solved: the three methods writing to tables that do not exist had no callers and were deleted.
+- L49 Found in T9, not changed: `anularComprobante` does not lock the row, so a direct cancellation can cross with a request; an accepted request always announces `estadoAnterior: 'AUTORIZADO'`.
