@@ -12,6 +12,8 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S5: `error.code` checks keep working although Drizzle wraps errors (`error.cause.code`).
 - S6: Sequential upsert stays atomic; mixed transactions share one `PoolClient`.
 - S8: "es necesario crear helpers de select, insert y update por cada tabla para luego importar el tipo en repositorios o donde se necesite".
+- S9: Module recipe for T5-T10. Templates: `src/modules/tenants/tenants.repository.ts`, `src/modules/catalogos/catalogos.repository.ts` and their services. Import row types from `src/database/schema.ts` (S8); never redeclare a row or use `any` for one. Text dates and numbers for `numeric` go through `pgInput`. Dynamic filters use `and(...)` with `undefined` for absent ones; dynamic updates treat only `undefined` as absent, `null` is written. No `orm.execute()` for rows. Repository tests go in `test/db/<name>.repository.db-spec.ts` and pass with `--randomize`. Unit specs mock the repository without losing assertions.
+- S10: Equivalence proof per module: run the same public service calls (normal, boundary and database errors) against the previous code and the new code, each on a fresh database loaded from `init.sql`, and compare results, error class, code and message, and stored rows. Any difference is a defect.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -45,3 +47,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L13 T4: `TenantsRepository`, `CatalogosRepository` (admin) and `CatalogosVigentesRepository` (validator, in `sri`). Evidence: `test:db` 28/28; 59 service calls (20 of them errors) gave identical output on the previous and new code; unit suites match L3; the full app boots and serves tenants and catalogos. `pgInput` sends text dates and numbers untouched, so PostgreSQL still rejects invalid dates; reuse it for `sri` writes.
 - L14 Native review of T3b+T4 (`e7878e5..f09d354`): approved; its findings (null timestamps dropped from the JSON, an ordering test that did not check order) are fixed in the follow-up commit.
 - L15 `test:db` files shared one database, so results depended on file order. Each file now runs on its own copy (`test/db/isolate.ts`); every file also passes alone.
+- L16 (user, asked whether to pause per module or do webhooks, audit, emisores and certificate in a row, stopping before puntos-emision): "haslos seguidos"
