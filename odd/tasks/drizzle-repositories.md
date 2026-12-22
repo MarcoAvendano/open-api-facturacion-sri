@@ -40,7 +40,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T6c (S14-S17) Fix: certificate ownership, storage and signer cache. Worker.
 - [x] T6d (S18, S19) Fix: cancellation and emisor creation access. Inline.
 - [x] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
-- [ ] T7 (S6) `puntos-emision`.
+- [x] T7 (S6) `puntos-emision`.
 - [ ] T8 (S5) `sri` reads.
 - [ ] T9 (S6) `sri` writes and loose SQL in its services.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
@@ -82,3 +82,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L33 Found, not changed: any user can list and delete every image, which are shared and public; `images[].url` in `generate-pdf/with-images` reads any local `.png`/`.jpg` path and fetches any URL (SSRF); in production `/images` also needs an `Origin`, so a server reading them without it gets an error.
 - L34 Native review of T6d+T6e (`e616543..22d9f30`): approved, one finding (read failures were not logged). Testing it exposed a worse one: the error response kept the file `Content-Length`, so the client hung. Both fixed.
 - L35 Independent verification of T6d+T6e (`22d9f30`), attacking the real app in development and production mode: S18-S21 met, no defects. `4b3e821` came later and has only its own tests. To fix in T9, where that code is migrated: two simultaneous answers to one cancellation request can both succeed and leave the request and the comprobante contradicting each other (it already happened before), and invalid ids on those routes answer 500 with the PostgreSQL text.
+- L36 (user): "sigue con T7".
+- L37 T7: `DatabaseService.transaction((client, tx) => ...)` now also gives Drizzle on the same connection (S6), with slow and failed queries logged. `orm.transaction()` must not be used: in Drizzle 0.45.4 a failed `BEGIN` never returns the connection to the pool (confirmed in `node-postgres/session.js`). A failed `ROLLBACK` no longer hides the original error. `pgInput` broke the statement with `undefined` or a list; it now passes them as `query()` does. Equivalence: 73 lines of output, 38 of them errors, identical except for logs (failed queries inside a transaction are logged, and an establishment is no longer announced when its transaction was rolled back). Existing bug, not changed: creating a point on a new establishment without `direccionEstablecimiento`, which the API documents as optional, answers 500.
