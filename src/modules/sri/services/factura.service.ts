@@ -124,11 +124,7 @@ export class FacturaService {
       const xml = this.xmlBuilderService.buildFactura(factura);
 
       // Verificar certificado
-      if (
-        !emisor ||
-        !emisor.certificado_nombre ||
-        !emisor.certificado_password_encrypted
-      ) {
+      if (!emisor || !emisor.certificado_nombre || !emisor.tiene_password) {
         throw new BadRequestException(
           `El emisor con RUC ${dto.emisor.ruc} no tiene certificado digital configurado. ` +
             'Use el endpoint POST /certificates/upload-cert con el RUC para vincular un certificado P12.',

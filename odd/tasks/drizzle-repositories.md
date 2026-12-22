@@ -37,6 +37,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S31: `DatabaseService` keeps only the lifecycle, `orm`, `transaction((tx) => ...)` and what they need. `query`, `queryOne`, `queryAll`, `getClient`, `insert`, `update` and `sanitizeIdentifier` are gone, and no `PoolClient` reaches a caller. The connection handling of `transaction` (L41 onwards: lost connections, failed BEGIN and ROLLBACK), the 503 without a pool, slow-query logging and native error messages stay the same.
 - S32: The database health check answers the same bodies and statuses as before, up and down.
 - S33: ESLint fails on any import of `pg` outside `src/database/`, and on `drizzle-orm/node-postgres` too, in `src/`. Database tests in `test/db/` may use `pg`.
+- S34: The cache of issuers and emission points lives in Redis (database 1) and every instance shares it, with its expiry. The certificate and its passwords never enter it. If Redis is down or hangs, reads and writes of the cache fail fast (at most 1 s) and the data comes from PostgreSQL. This replaces the cached issuer shape of S24.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -59,6 +60,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [x] T9b (S28-S30) Tenantless listing, pending cancellation requests and RIDE line subtotal.
 - [x] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
+- [x] T11 (S34) Cache in Redis.
 
 ## Log
 
@@ -119,3 +121,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L55 T9b (`a2633a8..80ee59d`): native review approved; independent verification found no blockers (19,361 listings with 0 leaks, 4,172 transitions, about 900 concurrent rounds per pool size) and one hole, now closed: a late rejection could overwrite an authorization. Left as they were: a retry does not announce `comprobante.autorizado`; an expired request blocks a new one until it is answered.
 - L56 T10: the raw helpers are gone from `DatabaseService`; db-specs seed through `TestDatabase` in `test/db/connect.ts`. 1018 unit and 182 database tests, no test removed, 1145 lint problems (1148 before). The lint rule does not catch dynamic `import('pg')`.
 - L57 Native review of `80ee59d..a05be7e` (late SRI answers and T10): approved; the test it asked for, a health check that fails after startup, was added. All tasks are done. Pending user decisions: the sync leak of L54 and the open items of L44, L47 and L52.
+- L58 User: "corrije la cache" (L52 c). Replaced `cache-manager-ioredis-yet`, made for cache-manager 5, with a small store over `ioredis`. Checked on a real Redis: shared, expires, hangs, stops, restarts, boots without it, closes its connections. Not changed: nothing invalidates the cache, so a deactivated issuer or a newly uploaded certificate takes up to 5 minutes to be seen when issuing, as before.

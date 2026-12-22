@@ -291,20 +291,40 @@ describe('SriRepositoryService: lecturas', () => {
   });
 
   describe('emisor y punto de emisión', () => {
-    it('cachea la fila completa y devuelve lo cacheado', async () => {
+    it('cachea lo que usa la emisión, sin el certificado ni sus contraseñas', async () => {
+      await db.query(
+        `UPDATE emisores SET certificado_nombre = 'a', certificado_password = 'plano',
+         certificado_password_encrypted = 'cifrada' WHERE id = '${EMISOR_A}'`,
+      );
       const emisor = await repository.findEmisorByRuc('1790000000001');
-      const { rows } = await db.query(
-        `SELECT * FROM emisores WHERE id = '${EMISOR_A}'`,
-      );
-      expect(emisor).toEqual(rows[0]);
+      expect(emisor).toEqual({
+        id: EMISOR_A,
+        certificado_nombre: 'a',
+        tiene_p12: true,
+        tiene_password: true,
+      });
       expect(almacen.get('emisor:ruc:1790000000001')).toBe(
-        JSON.stringify(rows[0]),
+        JSON.stringify(emisor),
       );
+      expect(await repository.findEmisorByRuc('1790000000002')).toEqual({
+        id: EMISOR_B,
+        certificado_nombre: null,
+        tiene_p12: false,
+        tiene_password: false,
+      });
+      await db.query(
+        `UPDATE emisores SET certificado_password_encrypted = '' WHERE id = '${EMISOR_A}'`,
+      );
+      almacen.clear();
+      expect(
+        (await repository.findEmisorByRuc('1790000000001'))?.tiene_password,
+      ).toBe(false);
 
       await db.query(`UPDATE emisores SET estado = 'INACTIVO'`);
-      expect(
-        (await repository.findEmisorByRuc('1790000000001'))?.razon_social,
-      ).toBe('A');
+      expect((await repository.findEmisorByRuc('1790000000001'))?.id).toBe(
+        EMISOR_A,
+      );
+      almacen.clear();
       expect(await repository.findEmisorByRuc('1790000000002')).toBeNull();
     });
 

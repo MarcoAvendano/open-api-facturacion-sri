@@ -156,6 +156,15 @@ export type XmlPaths = Pick<
   'xml_firmado_path' | 'xml_autorizado_path'
 >;
 
+/**
+ * Lo que la emisión necesita del emisor. Se guarda en Redis: no agregar el
+ * certificado ni sus contraseñas.
+ */
+export type EmisorParaEmitir = Pick<
+  EmisoresSelect,
+  'id' | 'certificado_nombre'
+> & { tiene_p12: boolean; tiene_password: boolean };
+
 export type PuntoEmisionIds = {
   punto_emision_id: string;
   establecimiento_id: string;
@@ -304,17 +313,22 @@ export class SriRepositoryService {
   // EMISOR METHODS
   // ==========================================
 
-  async findEmisorByRuc(ruc: string): Promise<EmisoresSelect | null> {
+  async findEmisorByRuc(ruc: string): Promise<EmisorParaEmitir | null> {
     // Verificar cache Redis distribuido
     const cacheKey = `emisor:ruc:${ruc}`;
-    const cached = await this.cacheManager.get<EmisoresSelect>(cacheKey);
+    const cached = await this.cacheManager.get<EmisorParaEmitir>(cacheKey);
     if (cached) {
       return cached;
     }
 
     // Query database
     const [emisor] = await this.db.orm
-      .select()
+      .select({
+        id: emisores.id,
+        certificado_nombre: emisores.certificado_nombre,
+        tiene_p12: sql<boolean>`${emisores.certificado_p12} IS NOT NULL`,
+        tiene_password: sql<boolean>`COALESCE(${emisores.certificado_password_encrypted}, '') <> ''`,
+      })
       .from(emisores)
       .where(and(eq(emisores.ruc, ruc), eq(emisores.estado, 'ACTIVO')));
 

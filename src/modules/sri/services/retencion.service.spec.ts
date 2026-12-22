@@ -46,9 +46,9 @@ describe('RetencionService — Emisión', () => {
     razon_social: 'Empresa Test S.A.',
     estado: 'ACTIVO',
     ambiente: 1,
-    certificado_p12: Buffer.from('fake-p12'),
+    tiene_p12: true,
     certificado_nombre: 'cert.p12',
-    certificado_password_encrypted: 'encrypted-pass',
+    tiene_password: true,
   };
 
   const mockPuntoEmision = {
@@ -499,7 +499,7 @@ describe('RetencionService — Emisión', () => {
   it('U-RET-05: Emisor sin certificado P12 → lanza BadRequestException', async () => {
     repository.findEmisorByRuc.mockResolvedValue({
       ...mockEmisor,
-      certificado_p12: null,
+      tiene_p12: false,
     } as any);
 
     const error = service.emitirRetencion(createValidDto());

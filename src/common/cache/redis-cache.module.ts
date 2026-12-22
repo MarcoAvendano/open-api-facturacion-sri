@@ -1,7 +1,7 @@
 import { Module, Global } from '@nestjs/common';
 import { CacheModule } from '@nestjs/cache-manager';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { redisStore } from 'cache-manager-ioredis-yet';
+import { RedisCacheStore } from './redis-cache.store';
 
 /**
  * Módulo de caché distribuido con Redis.
@@ -16,7 +16,7 @@ import { redisStore } from 'cache-manager-ioredis-yet';
       imports: [ConfigModule],
       inject: [ConfigService],
       isGlobal: true,
-      useFactory: async (configService: ConfigService) => {
+      useFactory: (configService: ConfigService) => {
         const redisHost = configService.getOrThrow<string>('redis.host');
         const redisPort = configService.getOrThrow<number>('redis.port');
         const redisPassword =
@@ -24,13 +24,13 @@ import { redisStore } from 'cache-manager-ioredis-yet';
         const ttl = configService.get<number>('CACHE_TTL_SECONDS', 300);
 
         return {
-          store: await redisStore({
+          stores: new RedisCacheStore({
             host: redisHost,
             port: redisPort,
             password: redisPassword,
             db: 1, // DB separada de BullMQ (que usa DB 0)
-            ttl: ttl * 1000, // cache-manager espera ms
           }),
+          ttl: ttl * 1000, // cache-manager espera ms
         };
       },
     }),

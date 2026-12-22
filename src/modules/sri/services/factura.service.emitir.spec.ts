@@ -47,7 +47,7 @@ describe('FacturaService — Emisión', () => {
     estado: 'ACTIVO',
     ambiente: 1,
     certificado_nombre: 'cert.p12',
-    certificado_password_encrypted: 'encrypted-pass',
+    tiene_password: true,
   };
 
   const mockPuntoEmision = {
@@ -509,7 +509,7 @@ describe('FacturaService — Emisión', () => {
     repository.findEmisorByRuc.mockResolvedValue({
       ...mockEmisor,
       certificado_nombre: null,
-      certificado_password_encrypted: null,
+      tiene_password: false,
     } as any);
 
     const error = service.emitirFactura(createValidDto());
