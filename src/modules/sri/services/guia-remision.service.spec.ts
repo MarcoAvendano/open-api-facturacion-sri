@@ -745,6 +745,10 @@ describe('GuiaRemisionService — Emisión', () => {
       ],
     } as any);
 
+    repository.createDestinatarioGuia
+      .mockResolvedValueOnce({ id: 'dest-1' } as any)
+      .mockResolvedValueOnce({ id: 'dest-2' } as any);
+
     await service.emitirGuiaRemision(dto);
 
     // validarIdentificacion se llama para transportista + 2 destinatarios = 3 veces
@@ -774,18 +778,25 @@ describe('GuiaRemisionService — Emisión', () => {
     expect(repository.createDetalleGuia.mock.calls).toEqual([
       [
         expect.objectContaining({
-          destinatario_id: 'row-uuid-1',
+          destinatario_id: 'dest-1',
           codigo_interno: 'PROD001',
         }),
         mockTx,
       ],
       [
         expect.objectContaining({
-          destinatario_id: 'row-uuid-1',
+          destinatario_id: 'dest-2',
           codigo_interno: 'PROD002',
         }),
         mockTx,
       ],
     ]);
+    // Cada detalle se guarda después de su destinatario y antes del siguiente
+    const [dest1, dest2] =
+      repository.createDestinatarioGuia.mock.invocationCallOrder;
+    const [det1, det2] = repository.createDetalleGuia.mock.invocationCallOrder;
+    expect([dest1, det1, dest2, det2]).toEqual(
+      [dest1, det1, dest2, det2].sort((a, b) => a - b),
+    );
   });
 });
