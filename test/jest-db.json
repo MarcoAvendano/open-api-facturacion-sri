@@ -2,6 +2,7 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": ".",
   "testEnvironment": "node",
+  "maxWorkers": 1,
   "testRegex": "db/.*\\.db-spec\\.ts$",
   "globalSetup": "./db/global-setup.ts",
   "globalTeardown": "./db/global-teardown.ts",

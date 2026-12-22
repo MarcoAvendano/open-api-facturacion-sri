@@ -265,7 +265,7 @@ pnpm run test:watch
 pnpm run test:e2e
 
 # Tests de repositories contra PostgreSQL real
-docker run -d --name sri-test-db -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:17-alpine
+docker run -d --name sri-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
 TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres pnpm run test:db
 ```
 

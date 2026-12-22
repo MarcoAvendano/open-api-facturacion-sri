@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Client } from 'pg';
+import globalTeardown from './global-teardown';
 
 /**
  * Crea una base temporal con database/init.sql en el servidor indicado por
@@ -24,9 +25,17 @@ export default async function globalSetup() {
   const url = new URL(serverUrl);
   url.pathname = `/${name}`;
   const client = new Client({ connectionString: url.toString() });
-  await client.connect();
-  await client.query(
-    readFileSync(join(__dirname, '../../database/init.sql'), 'utf8'),
-  );
-  await client.end();
+  try {
+    await client.connect();
+    await client.query(
+      readFileSync(join(__dirname, '../../database/init.sql'), 'utf8'),
+    );
+    await client.end();
+  } catch (error) {
+    // Jest no ejecuta el teardown si el setup falla. Se cierra la conexión
+    // antes, porque DROP DATABASE ... FORCE la cortaría y tumbaría el proceso.
+    await client.end();
+    await globalTeardown();
+    throw error;
+  }
 }
