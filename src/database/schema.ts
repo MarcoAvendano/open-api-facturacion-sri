@@ -24,7 +24,12 @@ import { bytea, localDate } from './column-types';
  *
  * Las claves van en snake_case para conservar la forma de las filas que ya
  * consumen los servicios, la caché y las respuestas de la API.
+ *
+ * Cada tabla exporta sus tipos junto a ella: <Tabla>Select (fila leída),
+ * <Tabla>Insert (alta) y <Tabla>Update (cambios parciales, sin `id`).
  */
+type UpdateOf<Insert> = Partial<Omit<Insert, 'id'>>;
+
 export const user_role = pgEnum('user_role', ['SUPERADMIN', 'ADMIN', 'USER']);
 
 export const catalogo_impuestos = pgTable(
@@ -40,6 +45,9 @@ export const catalogo_impuestos = pgTable(
   },
   (table) => [unique('catalogo_impuestos_codigo_key').on(table.codigo)],
 );
+export type CatalogoImpuestosSelect = typeof catalogo_impuestos.$inferSelect;
+export type CatalogoImpuestosInsert = typeof catalogo_impuestos.$inferInsert;
+export type CatalogoImpuestosUpdate = UpdateOf<CatalogoImpuestosInsert>;
 
 export const catalogo_documentos_sustento = pgTable(
   'catalogo_documentos_sustento',
@@ -54,6 +62,12 @@ export const catalogo_documentos_sustento = pgTable(
     unique('catalogo_documentos_sustento_codigo_key').on(table.codigo),
   ],
 );
+export type CatalogoDocumentosSustentoSelect =
+  typeof catalogo_documentos_sustento.$inferSelect;
+export type CatalogoDocumentosSustentoInsert =
+  typeof catalogo_documentos_sustento.$inferInsert;
+export type CatalogoDocumentosSustentoUpdate =
+  UpdateOf<CatalogoDocumentosSustentoInsert>;
 
 export const catalogo_formas_pago = pgTable(
   'catalogo_formas_pago',
@@ -66,6 +80,9 @@ export const catalogo_formas_pago = pgTable(
   },
   (table) => [unique('catalogo_formas_pago_codigo_key').on(table.codigo)],
 );
+export type CatalogoFormasPagoSelect = typeof catalogo_formas_pago.$inferSelect;
+export type CatalogoFormasPagoInsert = typeof catalogo_formas_pago.$inferInsert;
+export type CatalogoFormasPagoUpdate = UpdateOf<CatalogoFormasPagoInsert>;
 
 export const catalogo_motivos_traslado = pgTable(
   'catalogo_motivos_traslado',
@@ -78,6 +95,12 @@ export const catalogo_motivos_traslado = pgTable(
   },
   (table) => [unique('catalogo_motivos_traslado_codigo_key').on(table.codigo)],
 );
+export type CatalogoMotivosTrasladoSelect =
+  typeof catalogo_motivos_traslado.$inferSelect;
+export type CatalogoMotivosTrasladoInsert =
+  typeof catalogo_motivos_traslado.$inferInsert;
+export type CatalogoMotivosTrasladoUpdate =
+  UpdateOf<CatalogoMotivosTrasladoInsert>;
 
 export const catalogo_retenciones = pgTable(
   'catalogo_retenciones',
@@ -103,6 +126,11 @@ export const catalogo_retenciones = pgTable(
     ),
   ],
 );
+export type CatalogoRetencionesSelect =
+  typeof catalogo_retenciones.$inferSelect;
+export type CatalogoRetencionesInsert =
+  typeof catalogo_retenciones.$inferInsert;
+export type CatalogoRetencionesUpdate = UpdateOf<CatalogoRetencionesInsert>;
 
 export const catalogo_tipos_identificacion = pgTable(
   'catalogo_tipos_identificacion',
@@ -119,6 +147,12 @@ export const catalogo_tipos_identificacion = pgTable(
     unique('catalogo_tipos_identificacion_codigo_key').on(table.codigo),
   ],
 );
+export type CatalogoTiposIdentificacionSelect =
+  typeof catalogo_tipos_identificacion.$inferSelect;
+export type CatalogoTiposIdentificacionInsert =
+  typeof catalogo_tipos_identificacion.$inferInsert;
+export type CatalogoTiposIdentificacionUpdate =
+  UpdateOf<CatalogoTiposIdentificacionInsert>;
 
 export const emisores = pgTable(
   'emisores',
@@ -157,6 +191,9 @@ export const emisores = pgTable(
     unique('emisores_tenant_id_ruc_key').on(table.tenant_id, table.ruc),
   ],
 );
+export type EmisoresSelect = typeof emisores.$inferSelect;
+export type EmisoresInsert = typeof emisores.$inferInsert;
+export type EmisoresUpdate = UpdateOf<EmisoresInsert>;
 
 export const comprobante_impuestos = pgTable(
   'comprobante_impuestos',
@@ -180,6 +217,11 @@ export const comprobante_impuestos = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type ComprobanteImpuestosSelect =
+  typeof comprobante_impuestos.$inferSelect;
+export type ComprobanteImpuestosInsert =
+  typeof comprobante_impuestos.$inferInsert;
+export type ComprobanteImpuestosUpdate = UpdateOf<ComprobanteImpuestosInsert>;
 
 export const puntos_emision = pgTable(
   'puntos_emision',
@@ -206,6 +248,9 @@ export const puntos_emision = pgTable(
     ),
   ],
 );
+export type PuntosEmisionSelect = typeof puntos_emision.$inferSelect;
+export type PuntosEmisionInsert = typeof puntos_emision.$inferInsert;
+export type PuntosEmisionUpdate = UpdateOf<PuntosEmisionInsert>;
 
 export const guia_destinatarios = pgTable(
   'guia_destinatarios',
@@ -235,6 +280,9 @@ export const guia_destinatarios = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type GuiaDestinatariosSelect = typeof guia_destinatarios.$inferSelect;
+export type GuiaDestinatariosInsert = typeof guia_destinatarios.$inferInsert;
+export type GuiaDestinatariosUpdate = UpdateOf<GuiaDestinatariosInsert>;
 
 export const guia_detalles = pgTable(
   'guia_detalles',
@@ -255,6 +303,9 @@ export const guia_detalles = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type GuiaDetallesSelect = typeof guia_detalles.$inferSelect;
+export type GuiaDetallesInsert = typeof guia_detalles.$inferInsert;
+export type GuiaDetallesUpdate = UpdateOf<GuiaDetallesInsert>;
 
 export const secuenciales = pgTable(
   'secuenciales',
@@ -280,6 +331,9 @@ export const secuenciales = pgTable(
     ),
   ],
 );
+export type SecuencialesSelect = typeof secuenciales.$inferSelect;
+export type SecuencialesInsert = typeof secuenciales.$inferInsert;
+export type SecuencialesUpdate = UpdateOf<SecuencialesInsert>;
 
 export const auditoria = pgTable(
   'auditoria',
@@ -310,6 +364,9 @@ export const auditoria = pgTable(
     }),
   ],
 );
+export type AuditoriaSelect = typeof auditoria.$inferSelect;
+export type AuditoriaInsert = typeof auditoria.$inferInsert;
+export type AuditoriaUpdate = UpdateOf<AuditoriaInsert>;
 
 export const comprobantes = pgTable(
   'comprobantes',
@@ -376,6 +433,9 @@ export const comprobantes = pgTable(
     unique('comprobantes_clave_acceso_key').on(table.clave_acceso),
   ],
 );
+export type ComprobantesSelect = typeof comprobantes.$inferSelect;
+export type ComprobantesInsert = typeof comprobantes.$inferInsert;
+export type ComprobantesUpdate = UpdateOf<ComprobantesInsert>;
 
 export const comprobante_detalles = pgTable(
   'comprobante_detalles',
@@ -404,6 +464,11 @@ export const comprobante_detalles = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type ComprobanteDetallesSelect =
+  typeof comprobante_detalles.$inferSelect;
+export type ComprobanteDetallesInsert =
+  typeof comprobante_detalles.$inferInsert;
+export type ComprobanteDetallesUpdate = UpdateOf<ComprobanteDetallesInsert>;
 
 export const comprobante_pagos = pgTable(
   'comprobante_pagos',
@@ -426,6 +491,9 @@ export const comprobante_pagos = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type ComprobantePagosSelect = typeof comprobante_pagos.$inferSelect;
+export type ComprobantePagosInsert = typeof comprobante_pagos.$inferInsert;
+export type ComprobantePagosUpdate = UpdateOf<ComprobantePagosInsert>;
 
 export const comprobante_retenciones = pgTable(
   'comprobante_retenciones',
@@ -455,6 +523,12 @@ export const comprobante_retenciones = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type ComprobanteRetencionesSelect =
+  typeof comprobante_retenciones.$inferSelect;
+export type ComprobanteRetencionesInsert =
+  typeof comprobante_retenciones.$inferInsert;
+export type ComprobanteRetencionesUpdate =
+  UpdateOf<ComprobanteRetencionesInsert>;
 
 export const comprobante_totales = pgTable(
   'comprobante_totales',
@@ -480,6 +554,9 @@ export const comprobante_totales = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type ComprobanteTotalesSelect = typeof comprobante_totales.$inferSelect;
+export type ComprobanteTotalesInsert = typeof comprobante_totales.$inferInsert;
+export type ComprobanteTotalesUpdate = UpdateOf<ComprobanteTotalesInsert>;
 
 export const comprobante_xmls = pgTable(
   'comprobante_xmls',
@@ -502,6 +579,9 @@ export const comprobante_xmls = pgTable(
     unique('comprobante_xmls_comprobante_id_key').on(table.comprobante_id),
   ],
 );
+export type ComprobanteXmlsSelect = typeof comprobante_xmls.$inferSelect;
+export type ComprobanteXmlsInsert = typeof comprobante_xmls.$inferInsert;
+export type ComprobanteXmlsUpdate = UpdateOf<ComprobanteXmlsInsert>;
 
 export const detalles_adicionales = pgTable(
   'detalles_adicionales',
@@ -522,6 +602,11 @@ export const detalles_adicionales = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type DetallesAdicionalesSelect =
+  typeof detalles_adicionales.$inferSelect;
+export type DetallesAdicionalesInsert =
+  typeof detalles_adicionales.$inferInsert;
+export type DetallesAdicionalesUpdate = UpdateOf<DetallesAdicionalesInsert>;
 
 export const establecimientos = pgTable(
   'establecimientos',
@@ -548,6 +633,9 @@ export const establecimientos = pgTable(
     ),
   ],
 );
+export type EstablecimientosSelect = typeof establecimientos.$inferSelect;
+export type EstablecimientosInsert = typeof establecimientos.$inferInsert;
+export type EstablecimientosUpdate = UpdateOf<EstablecimientosInsert>;
 
 export const info_adicional = pgTable(
   'info_adicional',
@@ -568,6 +656,9 @@ export const info_adicional = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type InfoAdicionalSelect = typeof info_adicional.$inferSelect;
+export type InfoAdicionalInsert = typeof info_adicional.$inferInsert;
+export type InfoAdicionalUpdate = UpdateOf<InfoAdicionalInsert>;
 
 export const motivos_nota_debito = pgTable(
   'motivos_nota_debito',
@@ -588,6 +679,9 @@ export const motivos_nota_debito = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type MotivosNotaDebitoSelect = typeof motivos_nota_debito.$inferSelect;
+export type MotivosNotaDebitoInsert = typeof motivos_nota_debito.$inferInsert;
+export type MotivosNotaDebitoUpdate = UpdateOf<MotivosNotaDebitoInsert>;
 
 export const sistema_config = pgTable(
   'sistema_config',
@@ -601,6 +695,9 @@ export const sistema_config = pgTable(
   },
   (table) => [unique('sistema_config_clave_key').on(table.clave)],
 );
+export type SistemaConfigSelect = typeof sistema_config.$inferSelect;
+export type SistemaConfigInsert = typeof sistema_config.$inferInsert;
+export type SistemaConfigUpdate = UpdateOf<SistemaConfigInsert>;
 
 export const tenants = pgTable('tenants', {
   id: uuid()
@@ -613,6 +710,9 @@ export const tenants = pgTable('tenants', {
   created_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
   updated_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
 });
+export type TenantsSelect = typeof tenants.$inferSelect;
+export type TenantsInsert = typeof tenants.$inferInsert;
+export type TenantsUpdate = UpdateOf<TenantsInsert>;
 
 export const webhook_logs = pgTable(
   'webhook_logs',
@@ -637,6 +737,9 @@ export const webhook_logs = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type WebhookLogsSelect = typeof webhook_logs.$inferSelect;
+export type WebhookLogsInsert = typeof webhook_logs.$inferInsert;
+export type WebhookLogsUpdate = UpdateOf<WebhookLogsInsert>;
 
 export const anulacion_solicitudes = pgTable('anulacion_solicitudes', {
   id: uuid().defaultRandom().primaryKey().notNull(),
@@ -651,6 +754,11 @@ export const anulacion_solicitudes = pgTable('anulacion_solicitudes', {
   creado_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
   actualizado_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
 });
+export type AnulacionSolicitudesSelect =
+  typeof anulacion_solicitudes.$inferSelect;
+export type AnulacionSolicitudesInsert =
+  typeof anulacion_solicitudes.$inferInsert;
+export type AnulacionSolicitudesUpdate = UpdateOf<AnulacionSolicitudesInsert>;
 
 export const webhook_configs = pgTable(
   'webhook_configs',
@@ -683,6 +791,9 @@ export const webhook_configs = pgTable(
     }).onDelete('cascade'),
   ],
 );
+export type WebhookConfigsSelect = typeof webhook_configs.$inferSelect;
+export type WebhookConfigsInsert = typeof webhook_configs.$inferInsert;
+export type WebhookConfigsUpdate = UpdateOf<WebhookConfigsInsert>;
 
 export const usuarios = pgTable(
   'usuarios',
@@ -710,6 +821,9 @@ export const usuarios = pgTable(
     unique('usuarios_email_key').on(table.email),
   ],
 );
+export type UsuariosSelect = typeof usuarios.$inferSelect;
+export type UsuariosInsert = typeof usuarios.$inferInsert;
+export type UsuariosUpdate = UpdateOf<UsuariosInsert>;
 
 export const catalogo_tarifas_impuesto = pgTable(
   'catalogo_tarifas_impuesto',
@@ -738,3 +852,9 @@ export const catalogo_tarifas_impuesto = pgTable(
     ).on(table.impuesto_id, table.codigo_porcentaje, table.vigente_desde),
   ],
 );
+export type CatalogoTarifasImpuestoSelect =
+  typeof catalogo_tarifas_impuesto.$inferSelect;
+export type CatalogoTarifasImpuestoInsert =
+  typeof catalogo_tarifas_impuesto.$inferInsert;
+export type CatalogoTarifasImpuestoUpdate =
+  UpdateOf<CatalogoTarifasImpuestoInsert>;

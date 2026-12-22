@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
-import { tenants, usuarios } from '../../database/schema';
+import { tenants, usuarios, type UsuariosInsert } from '../../database/schema';
 
-type NewUser = Required<
-  Pick<
-    typeof usuarios.$inferInsert,
-    'email' | 'password_hash' | 'rol' | 'tenant_id'
-  >
+type NewUser = Pick<
+  UsuariosInsert,
+  'email' | 'password_hash' | 'rol' | 'tenant_id'
 >;
 
 /** Acceso a datos de autenticación. Sin reglas de negocio ni errores HTTP. */

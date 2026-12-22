@@ -275,6 +275,12 @@ TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres pnpm run t
 
 - Cada módulo concentra sus consultas en `<modulo>.repository.ts`, con Drizzle a través de `DatabaseService.orm`. Los servicios no usan SQL.
 - El repository solo accede a datos: las reglas de negocio y las excepciones HTTP van en el servicio.
+- Cada tabla exporta sus tipos en `src/database/schema.ts`: `<Tabla>Select` (fila leída), `<Tabla>Insert` (alta) y `<Tabla>Update` (cambios parciales, sin `id`). Impórtalos en lugar de redefinir la forma de una fila:
+
+  ```ts
+  import { usuarios, type UsuariosInsert } from '../../database/schema';
+  ```
+
 - `database/init.sql` es la fuente de verdad. Al cambiar una columna, actualiza también `src/database/schema.ts`; `test:db` falla si difieren.
 
 ### Dónde escribir tests

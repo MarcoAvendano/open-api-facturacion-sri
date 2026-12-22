@@ -11,6 +11,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S4: `database/init.sql` stays the source of truth; the Drizzle schema is generated from it. No drizzle-kit migrations.
 - S5: `error.code` checks keep working although Drizzle wraps errors (`error.cause.code`).
 - S6: Sequential upsert stays atomic; mixed transactions share one `PoolClient`.
+- S8: "es necesario crear helpers de select, insert y update por cada tabla para luego importar el tipo en repositorios o donde se necesite".
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -18,6 +19,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T1 (S7) Commit pending work as the base. Inline.
 - [x] T2 (S1-S5) Foundation: dependencies, 30-table schema, `orm`, real-Postgres test harness. Inline.
 - [x] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
+- [x] T3b (S8) `<Tabla>Select`, `<Tabla>Insert`, `<Tabla>Update` types for the 30 tables. Inline.
 - [ ] T4 `tenants` and `catalogos` (admin and validator).
 - [ ] T5 `webhooks` and `audit`.
 - [ ] T6 `emisores`, `certificate`, `xml-signer`.
@@ -38,3 +40,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L8 Native review of T2+T3 (`21c875f..d51757a`): approved, 3 non-blocking findings (serial db suite, temporary database cleanup on setup failure, loopback-only port in the docs), all fixed in the follow-up commit.
 - L9 Independent verification of T2+T3: S1-S5 met, no defects; old and new AuthService gave identical results on the same database. Its 30-table parity test was added (`test:db` 17/17).
 - L10 Rules for T4-T10: do not use `orm.execute()` for rows with dates (it returns strings). Before T7, make transactions log slow and failed queries, and confirm whether a failed `BEGIN` leaks the client in Drizzle 0.45.4.
+- L11 (user): "1. ok el patron, pero es necesario crear helpers de select, insert y update por cada tabla para luego importar el tipo en repositorios o donde se necesite. 2. ok divide"
+- L12 The base commit was split; the final tree is unchanged and `backup/drizzle-before-split` keeps the old history (hashes in L8 belong to it). `e1041a9` is exactly Prettier's output. `14ac494` swaps lockfiles and was checked by building and starting the Docker image. `14ac494..4934d00` passed native review; its only open doubt (Redis healthcheck without a password) was executed and reports healthy.
