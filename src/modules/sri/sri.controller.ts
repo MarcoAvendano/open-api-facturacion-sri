@@ -668,7 +668,15 @@ export class SriController {
           'Debe especificar rucEmisor para sincronizar',
         );
       }
-      await this.emisoresService.validateRucAccess(body.rucEmisor, user);
+      const emisor = await this.emisoresService.validateRucAccess(
+        body.rucEmisor,
+        user,
+      );
+      // Por id: el RUC puede repetirse en otro tenant
+      return this.sriService.sincronizarConSri({
+        ...body,
+        emisorIds: [emisor.id],
+      });
     }
     return this.sriService.sincronizarConSri(body);
   }

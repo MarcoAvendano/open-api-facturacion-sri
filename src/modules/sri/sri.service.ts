@@ -801,6 +801,8 @@ export class SriService {
     estados?: string[];
     reintentar?: boolean;
     limite?: number;
+    rucEmisor?: string;
+    emisorIds?: string[];
   }): Promise<{
     procesados: number;
     actualizados: number;
@@ -844,6 +846,8 @@ export class SriService {
       // Obtener lote de comprobantes pendientes
       const resultado = await this.listarComprobantes({
         estados,
+        rucEmisor: options.rucEmisor,
+        emisorIds: options.emisorIds,
         limit: batchLimit,
         offset,
       });

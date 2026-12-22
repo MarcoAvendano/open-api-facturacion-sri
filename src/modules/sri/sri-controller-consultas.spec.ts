@@ -651,7 +651,9 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
         rucEmisor: '0924383631001',
         limite: 50,
       };
-      emisoresService.validateRucAccess.mockResolvedValue(undefined as any);
+      emisoresService.validateRucAccess.mockResolvedValue({
+        id: 'emisor-x',
+      } as any);
       sriService.sincronizarConSri.mockResolvedValue({
         procesados: 2,
         actualizados: 1,
@@ -666,6 +668,10 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
         '0924383631001',
         adminUser,
       );
+      expect(sriService.sincronizarConSri).toHaveBeenCalledWith({
+        ...body,
+        emisorIds: ['emisor-x'],
+      });
       expect(result.procesados).toBe(2);
     });
 
@@ -699,7 +705,9 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
         reintentar: true,
         limite: 10,
       };
-      emisoresService.validateRucAccess.mockResolvedValue(undefined as any);
+      emisoresService.validateRucAccess.mockResolvedValue({
+        id: 'emisor-x',
+      } as any);
       sriService.sincronizarConSri.mockResolvedValue({
         procesados: 1,
         actualizados: 0,

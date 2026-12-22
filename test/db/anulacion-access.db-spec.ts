@@ -724,6 +724,68 @@ describe('Acceso a la anulación de comprobantes', () => {
     });
   });
 
+  it('cada usuario sincroniza solo lo suyo', async () => {
+    const consultar = jest.fn(() =>
+      Promise.resolve({
+        autorizaciones: { autorizacion: { estado: 'AUTORIZADO' } },
+      }),
+    );
+    Object.assign(app.get(SriSoapClient), { autorizarComprobante: consultar });
+    const sincronizar = async (who: string, body: object) => {
+      await db.query(`UPDATE comprobantes SET estado = 'PENDIENTE'`);
+      consultar.mockClear();
+      const res = await http()
+        .post('/sri/sincronizar')
+        .set('x-user', who)
+        .send(body)
+        .expect(200);
+      const { rows } = await db.query<{ clave_acceso: string }>(
+        `SELECT clave_acceso FROM comprobantes WHERE estado = 'AUTORIZADO'`,
+      );
+      const autorizadas = rows.map((r) => r.clave_acceso).sort();
+      const informadas = (
+        res.body as { detalle: { claveAcceso: string }[] }
+      ).detalle.map((d) => d.claveAcceso);
+      expect(informadas.sort()).toEqual(autorizadas);
+      expect(consultar.mock.calls.flat().sort()).toEqual(autorizadas);
+      return autorizadas;
+    };
+
+    expect(await sincronizar('a', { rucEmisor: RUC_A })).toEqual([CLAVES.a]);
+    // El filtro no se puede ampliar desde el cuerpo
+    expect(
+      await sincronizar('a', { rucEmisor: RUC_A, emisorIds: [id(12)] }),
+    ).toEqual([CLAVES.a]);
+    expect(await sincronizar('root', { rucEmisor: RUC_B })).toEqual([CLAVES.b]);
+
+    // Otro tenant con el mismo RUC
+    const ajena = clave(RUC_A, 2);
+    await db.query(
+      `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
+       VALUES ('${id(14)}', '${B}', '${RUC_A}', 'D', 'Quito')`,
+    );
+    await db.query(
+      `INSERT INTO comprobantes (emisor_id, punto_emision_id, tipo_comprobante, ambiente, secuencial, clave_acceso, fecha_emision, estado)
+       VALUES ('${id(14)}', '${id(12)}', '04', '1', '000000002', $1, CURRENT_DATE, 'PENDIENTE')`,
+      [ajena],
+    );
+    expect(await sincronizar('a', { rucEmisor: RUC_A })).toEqual([CLAVES.a]);
+    await db.query('DELETE FROM comprobantes WHERE clave_acceso = $1', [ajena]);
+
+    expect(await sincronizar('root', {})).toEqual(Object.values(CLAVES).sort());
+    for (const [who, body] of [
+      ['a', { rucEmisor: RUC_B }],
+      ['a', {}],
+      ['none', { rucEmisor: RUC_A }],
+    ] as const) {
+      await http()
+        .post('/sri/sincronizar')
+        .set('x-user', who)
+        .send(body)
+        .expect(403);
+    }
+  });
+
   it('cada usuario lista solo lo suyo; sin tenant, nada', async () => {
     const claves = async (who: string) => {
       const res = await http()
