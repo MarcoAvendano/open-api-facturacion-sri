@@ -79,9 +79,7 @@ export class RideService {
 
   private mapComprobanteToRideData(
     comprobante: ComprobanteConDetalles,
-    // La consulta entrega `subtotal`; el RIDE lee `precio_total_sin_impuesto`,
-    // que nunca llega (el subtotal por línea sale en 0)
-    detalles: (DetalleResumen & { precio_total_sin_impuesto?: string })[],
+    detalles: DetalleResumen[],
     totales: TotalResumen[],
     impuestos: ImpuestoResumen[],
     pagos: PagoResumen[],
@@ -197,7 +195,7 @@ export class RideService {
           moneda,
         ),
         subtotalFormato: this.formatMoneda(
-          parseFloat(d.precio_total_sin_impuesto ?? '') || 0,
+          parseFloat(d.subtotal ?? '') || 0,
           moneda,
         ),
         impuestos: impuestosByDetalle[d.id] || [],
