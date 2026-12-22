@@ -10,7 +10,7 @@ import { Request, Response } from 'express';
 
 /** El token de SSE y la firma de los enlaces dan acceso a quien los lea. */
 const redact = (text: string) =>
-  text.replace(/([?&](?:token|signature)=)[^&\s"']*/g, '$1***');
+  text.replace(/([?&](?:token|signature)=)[^&\s]*/g, '$1***');
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {

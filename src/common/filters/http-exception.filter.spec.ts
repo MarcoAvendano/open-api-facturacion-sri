@@ -31,6 +31,12 @@ describe('AllExceptionsFilter', () => {
     );
   });
 
+  it('tampoco si el valor llega entre comillas', () => {
+    expect(logged(`/x?token="a.b.c"&y=1`)).toBe(
+      'GET /x?token=***&y=1 - 404 - no está',
+    );
+  });
+
   it('tampoco si el mensaje o el stack repiten la URL', () => {
     const url = '/x?token=a.b.c';
     expect(logged(url, new NotFoundException(`Cannot GET ${url}`))).toBe(
