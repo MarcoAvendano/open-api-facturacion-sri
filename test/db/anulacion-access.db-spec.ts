@@ -547,6 +547,52 @@ describe('Acceso a la anulación de comprobantes', () => {
       expect((await estados()).comprobante).toBe('PENDIENTE');
     });
 
+    it('la anulación masiva tampoco lo anula', async () => {
+      const antes = await estado();
+      const res = await http()
+        .post('/sri/comprobantes/anulacion-masiva')
+        .set('x-user', 'root')
+        .send({ clavesAcceso: [CLAVES.a] })
+        .expect(200);
+      expect(res.body).toMatchObject({ anulados: 0, errores: 1 });
+      expect(await estado()).toEqual(antes);
+    });
+
+    it.each(['reintento', 'sincronización'])(
+      'una respuesta atrasada (%s) no pisa la autorización del SRI',
+      async (via) => {
+        await db.query('DELETE FROM anulacion_solicitudes');
+        const emit = emitidos();
+        const autorizar = async () => {
+          sriResponde('AUTORIZADO');
+          await reintentar().expect(200);
+        };
+        sriResponde('RECHAZADO', autorizar);
+        if (via === 'reintento') {
+          const res = await reintentar().expect(200);
+          expect(res.body).toMatchObject({
+            estado: 'AUTORIZADO',
+            mensaje: 'Comprobante autorizado',
+          });
+        } else {
+          const res = await http()
+            .post('/sri/sincronizar')
+            .set('x-user', 'root')
+            .send({ reintentar: true })
+            .expect(200);
+          expect(res.body).toMatchObject({
+            actualizados: 0,
+            reintentados: 0,
+            errores: 0,
+            detalle: [{ estadoSri: 'RECHAZADO', accion: 'SIN_CAMBIOS' }],
+          });
+        }
+        expect(emit).not.toHaveBeenCalled();
+        expect((await estados()).comprobante).toBe('AUTORIZADO');
+        await solicitar().expect(400);
+      },
+    );
+
     it('una solicitud respondida permite reintentar', async () => {
       sriResponde('AUTORIZADO');
       await db.query(`UPDATE anulacion_solicitudes SET estado = 'RECHAZADA'`);

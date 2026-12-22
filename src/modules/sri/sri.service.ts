@@ -658,7 +658,7 @@ export class SriService {
 
     // Actualizar estado del comprobante
     const esAutorizado = resultado.success && resultado.estado === 'AUTORIZADO';
-    const guardado = await this.guardarResultadoSri(
+    const nuevoEstado = await this.guardarResultadoSri(
       claveAcceso,
       comprobante.id,
       {
@@ -668,11 +668,6 @@ export class SriService {
         numero_autorizacion: resultado.numeroAutorizacion,
       },
     );
-    const nuevoEstado = guardado
-      ? esAutorizado
-        ? 'AUTORIZADO'
-        : resultado.estado
-      : 'ANULADO';
 
     // Si fue autorizado, guardar XML autorizado
     if (esAutorizado && resultado.xmlAutorizado) {
@@ -949,7 +944,7 @@ export class SriService {
                   estado: auth.estado as string,
                   estado_sri: auth.estado as string,
                 },
-              ))
+              )) === auth.estado
             ) {
               accion = 'ACTUALIZADO';
               actualizados++;
@@ -1375,28 +1370,32 @@ export class SriService {
   }
 
   /**
-   * Guarda lo que respondió el SRI. El comprobante pudo anularse mientras se
-   * esperaba: solo una autorización, que vale ante el SRI, reemplaza esa
-   * anulación. `false` si sigue anulado.
+   * Guarda lo que respondió el SRI y devuelve el estado que queda. Mientras se
+   * esperaba, el comprobante pudo anularse o autorizarse por otra vía: solo una
+   * autorización, que es definitiva ante el SRI, reemplaza esos estados.
    */
   private async guardarResultadoSri(
     claveAcceso: string,
     comprobanteId: string,
-    cambios: ComprobanteCambios,
-  ): Promise<boolean> {
+    cambios: ComprobanteCambios & { estado: string },
+  ): Promise<string> {
     return this.repository.executeInTransaction(async (tx) => {
       const actual = await this.repository.lockComprobanteByClaveAcceso(
         claveAcceso,
         tx,
       );
+      const definitivo =
+        actual?.estado === 'ANULADO' || actual?.estado === 'AUTORIZADO';
+      if (definitivo && cambios.estado !== 'AUTORIZADO') {
+        return actual.estado as string;
+      }
       if (actual?.estado === 'ANULADO') {
-        if (cambios.estado !== 'AUTORIZADO') return false;
         this.logger.warn(
           `...${claveAcceso.slice(-8)}: el SRI autorizó un comprobante anulado localmente; queda AUTORIZADO`,
         );
       }
       await this.repository.updateComprobante(comprobanteId, cambios, tx);
-      return true;
+      return cambios.estado;
     });
   }
 
