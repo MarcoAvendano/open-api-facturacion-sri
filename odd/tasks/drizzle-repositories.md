@@ -17,7 +17,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 
 - [x] T1 (S7) Commit pending work as the base. Inline.
 - [x] T2 (S1-S5) Foundation: dependencies, 30-table schema, `orm`, real-Postgres test harness. Inline.
-- [ ] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
+- [x] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
 - [ ] T4 `tenants` and `catalogos` (admin and validator).
 - [ ] T5 `webhooks` and `audit`.
 - [ ] T6 `emisores`, `certificate`, `xml-signer`.
@@ -34,3 +34,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L4 To check in T9: `sri-repository` writes to `destinatarios_guia`, `detalles_guia` and `impuestos_doc_sustento`, which `init.sql` does not create.
 - L5 T2: the schema was generated once with `drizzle-kit pull` and hand-fixed (`bytea`, array default). `drizzle-kit` is not kept as a dependency; `pnpm run test:db` compares the schema with `init.sql` instead.
 - L6 T2 decisions: `DrizzleQueryError` puts SQL and params in `message`, and `AllExceptionsFilter` returns `message` to the client, so `drizzle-errors.ts` rethrows the native `pg` error (also satisfies S5). `date` columns use `localDate` because `pg` reads them at local midnight and Drizzle at UTC.
+- L7 T3: `AuthRepository` holds the 9 auth queries. Evidence: `test:db` 14/14; unit suites identical to the L3 baseline; build and HTTP login/register/duplicate/refresh/profile checked against real PostgreSQL. Waiting for the user to validate the pattern before T4.

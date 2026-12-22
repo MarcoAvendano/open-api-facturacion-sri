@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { DatabaseService } from '../../database/database.service';
+import { AuthRepository } from './auth.repository';
 import {
   LoginDto,
   RegisterUserDto,
@@ -24,7 +24,7 @@ export class AuthService {
   private readonly BCRYPT_ROUNDS = 12;
 
   constructor(
-    private readonly db: DatabaseService,
+    private readonly repository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
@@ -35,11 +35,7 @@ export class AuthService {
   async login(dto: LoginDto): Promise<AuthResponseDto> {
     this.logger.log(`Intento de login para: ${dto.email}`);
 
-    const user = await this.db.queryOne<any>(
-      `SELECT id, email, password_hash, rol, tenant_id, activo
-       FROM usuarios WHERE email = $1`,
-      [dto.email],
-    );
+    const user = await this.repository.findByEmail(dto.email);
 
     if (!user) {
       this.logger.warn(`Login fallido - usuario no encontrado: ${dto.email}`);
@@ -60,10 +56,7 @@ export class AuthService {
     }
 
     // Actualizar última conexión
-    await this.db.query(
-      `UPDATE usuarios SET last_login = NOW() WHERE id = $1`,
-      [user.id],
-    );
+    await this.repository.updateLastLogin(user.id);
 
     this.logger.log(`Login exitoso: ${dto.email} (${user.rol})`);
 
@@ -152,10 +145,7 @@ export class AuthService {
     this.logger.log(`Registrando nuevo usuario: ${dto.email}`);
 
     // Verificar que el email no exista
-    const existing = await this.db.queryOne<{ id: string }>(
-      'SELECT id FROM usuarios WHERE email = $1',
-      [dto.email],
-    );
+    const existing = await this.repository.emailExists(dto.email);
 
     if (existing) {
       throw new ConflictException(
@@ -165,10 +155,7 @@ export class AuthService {
 
     // Verificar que el tenantId existe si se proporciona
     if (dto.tenantId) {
-      const tenant = await this.db.queryOne<{ id: string }>(
-        `SELECT id FROM tenants WHERE id = $1 AND estado = 'ACTIVO'`,
-        [dto.tenantId],
-      );
+      const tenant = await this.repository.activeTenantExists(dto.tenantId);
       if (!tenant) {
         throw new NotFoundException(
           `Tenant con ID ${dto.tenantId} no encontrado o inactivo`,
@@ -178,21 +165,21 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, this.BCRYPT_ROUNDS);
 
-    const user = await this.db.queryOne<any>(
-      `INSERT INTO usuarios (email, password_hash, rol, tenant_id, activo)
-       VALUES ($1, $2, $3, $4, true)
-       RETURNING id, email, rol, tenant_id`,
-      [dto.email, passwordHash, dto.rol || UserRole.USER, dto.tenantId || null],
-    );
+    const user = await this.repository.createUser({
+      email: dto.email,
+      password_hash: passwordHash,
+      rol: dto.rol || UserRole.USER,
+      tenant_id: dto.tenantId || null,
+    });
 
     this.logger.log(
       `Usuario creado: ${dto.email} (${dto.rol || UserRole.USER})`,
     );
     return {
-      id: user!.id,
-      email: user!.email,
-      rol: user!.rol,
-      tenantId: user!.tenant_id,
+      id: user.id,
+      email: user.email,
+      rol: user.rol,
+      tenantId: user.tenant_id,
     };
   }
 
@@ -200,14 +187,7 @@ export class AuthService {
    * Obtiene el perfil del usuario desde la BD (datos frescos, no del JWT)
    */
   async getProfile(userId: string) {
-    const user = await this.db.queryOne<any>(
-      `SELECT u.id, u.email, u.rol, u.tenant_id, u.activo,
-              t.nombre as tenant_nombre
-       FROM usuarios u
-       LEFT JOIN tenants t ON t.id = u.tenant_id
-       WHERE u.id = $1`,
-      [userId],
-    );
+    const user = await this.repository.findProfile(userId);
 
     if (!user) {
       throw new NotFoundException('Usuario no encontrado');
@@ -231,10 +211,7 @@ export class AuthService {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> {
-    const user = await this.db.queryOne<any>(
-      'SELECT id, password_hash FROM usuarios WHERE id = $1',
-      [userId],
-    );
+    const user = await this.repository.findCredentials(userId);
 
     if (!user) {
       throw new NotFoundException('Usuario no encontrado');
@@ -246,10 +223,7 @@ export class AuthService {
     }
 
     const newHash = await bcrypt.hash(newPassword, this.BCRYPT_ROUNDS);
-    await this.db.query(
-      'UPDATE usuarios SET password_hash = $1, updated_at = NOW() WHERE id = $2',
-      [newHash, userId],
-    );
+    await this.repository.updatePassword(userId, newHash);
 
     this.logger.log(`Contraseña cambiada para usuario: ${userId}`);
   }
@@ -261,10 +235,7 @@ export class AuthService {
     payload: JwtPayload,
     allowRefreshToken = false,
   ): Promise<JwtPayload> {
-    const user = await this.db.queryOne<{ id: string; activo: boolean }>(
-      'SELECT id, activo FROM usuarios WHERE id = $1',
-      [payload.sub],
-    );
+    const user = await this.repository.findStatus(payload.sub);
 
     if (!user || !user.activo) {
       throw new UnauthorizedException('Token inválido o usuario inactivo');
