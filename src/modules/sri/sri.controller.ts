@@ -398,11 +398,12 @@ export class SriController {
       if (query.rucEmisor) {
         // Validar que el rucEmisor pertenece al tenant del usuario
         await this.emisoresService.validateRucAccess(query.rucEmisor, user);
-      } else if (user.tenantId) {
-        // Sin rucEmisor explícito: restringir a emisores del tenant
-        const emisoresDelTenant = await this.emisoresService.findByTenantId(
-          user.tenantId,
-        );
+      } else {
+        // Sin rucEmisor explícito: restringir a emisores del tenant. Sin
+        // tenant no hay ninguno propio
+        const emisoresDelTenant = user.tenantId
+          ? await this.emisoresService.findByTenantId(user.tenantId)
+          : [];
         if (!emisoresDelTenant || emisoresDelTenant.length === 0) {
           return {
             data: [],
@@ -548,7 +549,8 @@ export class SriController {
   @ApiResponse({ status: 200, description: 'Comprobante reenviado' })
   @ApiResponse({
     status: 400,
-    description: 'El comprobante no puede ser reenviado',
+    description:
+      'El comprobante no puede ser reenviado, o tiene una solicitud de anulación pendiente',
   })
   @ApiResponse({ status: 404, description: 'Comprobante no encontrado' })
   async reintentarComprobante(

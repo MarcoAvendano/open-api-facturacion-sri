@@ -252,19 +252,21 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
       });
     });
 
-    it('U-CTRL-LIST-10: ADMIN sin tenantId pasa directo al servicio', async () => {
-      const userNoTenant: JwtPayload = { ...adminUser, tenantId: null };
-      const query: QueryComprobantesDto = { page: 1, limit: 20 };
-      sriService.listarComprobantes.mockResolvedValue({
-        data: [],
-        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
-      } as any);
+    it.each([UserRole.ADMIN, UserRole.USER])(
+      'U-CTRL-LIST-10: %s sin tenantId ni rucEmisor retorna vacío',
+      async (rol) => {
+        const result = await controller.listarComprobantes(
+          { page: 1, limit: 20 },
+          { ...adminUser, rol, tenantId: null },
+        );
 
-      await controller.listarComprobantes(query, userNoTenant);
-
-      expect(emisoresService.findByTenantId).not.toHaveBeenCalled();
-      expect(sriService.listarComprobantes).toHaveBeenCalledWith(query);
-    });
+        expect(result).toEqual({
+          data: [],
+          meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+        });
+        expect(sriService.listarComprobantes).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // ==========================================
