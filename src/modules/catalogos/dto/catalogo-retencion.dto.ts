@@ -131,12 +131,12 @@ export class RetencionResponseDto {
   @ApiPropertyOptional()
   vigenteHasta: string | null;
 
-  @ApiProperty()
-  activo: boolean;
+  @ApiProperty({ type: Boolean, nullable: true })
+  activo: boolean | null;
 
-  @ApiProperty()
-  createdAt: string;
+  @ApiProperty({ type: String, nullable: true })
+  createdAt: string | null;
 
-  @ApiProperty()
-  updatedAt: string;
+  @ApiProperty({ type: String, nullable: true })
+  updatedAt: string | null;
 }

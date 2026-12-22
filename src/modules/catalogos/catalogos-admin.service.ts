@@ -104,9 +104,9 @@ export class CatalogosAdminService {
       porcentaje: parseFloat(r.porcentaje),
       vigenteDesde: r.vigente_desde.toISOString(),
       vigenteHasta: r.vigente_hasta?.toISOString() ?? null,
-      activo: r.activo as boolean,
-      createdAt: r.created_at?.toISOString() as string,
-      updatedAt: r.updated_at?.toISOString() as string,
+      activo: r.activo,
+      createdAt: r.created_at?.toISOString() ?? null,
+      updatedAt: r.updated_at?.toISOString() ?? null,
     };
   }
 }

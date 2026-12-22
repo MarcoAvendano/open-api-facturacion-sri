@@ -71,12 +71,10 @@ describe('Repositories de catálogos', () => {
     expect(active.some((row) => row.id === id)).toBe(false);
     expect(all.some((row) => row.id === id)).toBe(true);
 
-    const { rows } = await db.query<{ id: string }>(
-      'SELECT id FROM catalogo_retenciones ORDER BY tipo, codigo, id',
+    const { rows } = await db.query(
+      'SELECT tipo, codigo FROM catalogo_retenciones ORDER BY tipo, codigo',
     );
-    expect(all.map((row) => row.id).sort()).toEqual(
-      rows.map((row) => row.id).sort(),
-    );
+    expect(all.map(({ tipo, codigo }) => ({ tipo, codigo }))).toEqual(rows);
     expect(active.length).toBeGreaterThan(10);
   });
 
