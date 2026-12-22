@@ -10,7 +10,6 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ConfigService } from '@nestjs/config';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join, basename } from 'path';
 import {
@@ -29,19 +28,19 @@ import {
 import { TemplateService } from '../template/template.service';
 import { formatFileSize } from '../../common/utils/file.utils';
 import { STORAGE_PATHS } from '../../common/utils/storage-paths';
+import { FileUrlService } from '../../common/files/file-url.service';
+import { ownedFileName } from '../../common/files/private-files';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtPayload } from '../auth/dto/auth.dto';
 
 @ApiTags('Documents')
 @Controller('documents')
 export class DocumentController {
-  private readonly publicUrl: string;
-
   constructor(
     private readonly documentService: DocumentService,
     private readonly templateService: TemplateService,
-    private readonly configService: ConfigService,
-  ) {
-    this.publicUrl = this.configService.get<string>('publicUrl')!;
-  }
+    private readonly fileUrls: FileUrlService,
+  ) {}
 
   /**
    * Get PDF directory from STORAGE_PATHS
@@ -166,6 +165,7 @@ export class DocumentController {
   async generateDocumentAndSave(
     @Param('templateId') templateId: string,
     @Body() body: any,
+    @CurrentUser() user: JwtPayload,
     @Headers('x-output-format') headerFormat?: string,
     @Query('format') queryFormat?: string,
   ) {
@@ -202,14 +202,14 @@ export class DocumentController {
     }
 
     // Generate unique filename
-    const fileName = `documento_${Date.now()}.${format.toLowerCase()}`;
+    const fileName = ownedFileName(`documento.${format.toLowerCase()}`, user);
     const filePath = join(docsDir, fileName);
 
     // Save document
-    writeFileSync(filePath, docBuffer);
+    writeFileSync(filePath, docBuffer, { flag: 'wx' });
 
     // Build file URL
-    const fileUrl = `${this.publicUrl}/pdfs/documents/${fileName}`;
+    const fileUrl = this.fileUrls.sign('documents', fileName);
 
     return {
       success: true,

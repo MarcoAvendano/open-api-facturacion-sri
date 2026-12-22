@@ -1,5 +1,15 @@
 import { requireEnv, optionalEnv, resolveDir } from '../common/utils/env.utils';
 
+function positiveInteger(name: string, fallback: number): number {
+  const raw = optionalEnv(name, String(fallback));
+  const value = Number(raw);
+
+  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(value)) {
+    throw new Error(`${name} debe ser un entero positivo`);
+  }
+  return value;
+}
+
 export default () => ({
   // Environment
   nodeEnv: optionalEnv('NODE_ENV', 'development'),
@@ -16,6 +26,11 @@ export default () => ({
     maxAttempts: parseInt(optionalEnv('PDF_MAX_ATTEMPTS', '2'), 10),
     retryDelay: parseInt(optionalEnv('PDF_RETRY_DELAY', '10'), 10),
     supportedFormats: ['.docx', '.odt', '.html', '.xlsx', '.ods'],
+  },
+
+  // Vigencia de los enlaces firmados de /pdfs
+  pdfUrls: {
+    ttlSeconds: positiveInteger('PDF_URL_TTL_SECONDS', 86400),
   },
 
   // Carbone Render Options (optional with sensible defaults)
@@ -182,6 +197,7 @@ export interface AppConfig {
     retryDelay: number;
     supportedFormats: string[];
   };
+  pdfUrls: { ttlSeconds: number };
   carboneRenderOptions: {
     complement: Record<string, unknown>;
     enum: Record<string, unknown>;

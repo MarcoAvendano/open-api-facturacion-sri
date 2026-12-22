@@ -39,7 +39,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T6b (S11-S13) Fix: tenant isolation of webhook and realtime events. Worker.
 - [x] T6c (S14-S17) Fix: certificate ownership, storage and signer cache. Worker.
 - [x] T6d (S18, S19) Fix: cancellation and emisor creation access. Inline.
-- [ ] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
+- [x] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
 - [ ] T7 (S6) `puntos-emision`.
 - [ ] T8 (S5) `sri` reads.
 - [ ] T9 (S6) `sri` writes and loose SQL in its services.
@@ -78,3 +78,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L29 Second independent verification (`0d71c47`): the blocker and every earlier finding fixed; S11-S17 met. Its two new defects (one stalled lookup holding all SSE events, disk failures exposing the path) were already fixed in `2ff3dcc`, which it did not verify; both have tests that fail without the fix. The flaky controller spec was the HTTP harness (one port per request): 2 failures in 100 runs under load before, 0 in 500 after. Closing run: `test:db` 79/79, unit suites match L3, and on the booted app each event reached only its owner and global webhooks.
 - L30 (user, about L25): "corrige del 1 al 3. solo el emisor y el superadmin pueden anular". 1 = cancellations, 2 = public PDFs, 3 = emisores in other tenants. The user did not say whether direct PDF links are in use, so `fileUrl` keeps opening directly through signed links. Requiring only a login was not enough: `list` and `delete` in `generate-pdf` act on every tenant's files, hence S20.
 - L31 T6d: `test/db/anulacion-access.db-spec.ts` exercises the four cancellation routes over HTTP on real PostgreSQL (RED: any user accepted another tenant's request). A missing request now has the same text on both routes ("Solicitud <id> no encontrada"). Two spec files of the L3 baseline were repaired by providing `RideService` (`sri-controller-consultas`, `sri-controller-emitir`: 85 tests back to green); 6 of the baseline files still fail.
+- L32 T6e: files are named `t~<tenant>_...` or `u~<user>_...`; `~` never survives the name sanitizer, so uploads cannot imitate an owner. Added by the parent: `DELETE /images/:fileName` accepted paths and could delete PDFs outside its folder; and in production CORS rejects every request without `Origin`, which a browser does not send when opening a link, so direct links did not work there: reads of `/pdfs/` are now exempt because they carry their own signature (`cors.utils.ts`).
+- L33 Found, not changed: any user can list and delete every image, which are shared and public; `images[].url` in `generate-pdf/with-images` reads any local `.png`/`.jpg` path and fetches any URL (SSRF); in production `/images` also needs an `Origin`, so a server reading them without it gets an error.

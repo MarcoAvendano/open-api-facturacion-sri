@@ -140,6 +140,28 @@ curl -X POST http://localhost:3001/sri/emitir/factura \
 
 ---
 
+## Archivos generados y subidos
+
+Estas rutas cuelgan de la raíz de la API, no de `/sri`.
+
+| Método   | Endpoint                                       | Descripción                              |
+| -------- | ---------------------------------------------- | ---------------------------------------- |
+| `POST`   | `/generate-pdf/save/:templateId`               | Generar, guardar y devolver `fileUrl`    |
+| `POST`   | `/generate-pdf/with-images/save/:templateId`   | Igual, con imágenes                      |
+| `POST`   | `/documents/save/:templateId`                  | Guardar en otro formato                  |
+| `POST`   | `/generate-pdf/upload/:type`                   | Subir un PDF (`con_firma`, `others`)     |
+| `GET`    | `/generate-pdf/list/:type`                     | Listar (`con_firma`, `others`, `documents`) |
+| `DELETE` | `/generate-pdf/:type/:fileName`                | Eliminar                                 |
+| `GET`    | `/pdfs/:type/:fileName?expires=…&signature=…`  | Abrir con el enlace firmado, sin token   |
+
+- **Dueño:** cada archivo pertenece al tenant del usuario (o al usuario, si no tiene tenant). Listar y eliminar solo alcanzan los propios; uno ajeno responde `404`, como uno inexistente. `SUPERADMIN` accede a todos.
+- **Nombres:** el servidor antepone el prefijo del dueño y un valor aleatorio. Use el `fileName` de la respuesta; subir dos veces el mismo nombre crea dos archivos.
+- **Archivos anteriores a este cambio:** no tienen prefijo y solo los ve `SUPERADMIN`.
+- **Enlaces:** `fileUrl` abre sin cabecera `Authorization` durante `PDF_URL_TTL_SECONDS` (24 h por defecto). Sin firma, con firma alterada o vencida responde `403`. Para un enlace nuevo, vuelva a listar. Cualquiera que tenga el enlace puede abrir el archivo mientras esté vigente.
+- **Imágenes:** `/images/:fileName` sigue siendo público, porque Carbone las lee para incrustarlas.
+
+---
+
 ## Respuesta Exitosa
 
 ```json

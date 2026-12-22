@@ -137,6 +137,18 @@ describe('ImageService', () => {
       expect(fs.unlinkSync).toHaveBeenCalled();
     });
 
+    it.each([
+      '../others/a.pdf',
+      '..\\others\\a.pdf',
+      '/etc/a',
+      '..',
+      '.',
+      'a\0',
+    ])('should not leave the images directory with %j', (name) => {
+      expect(() => service.deleteImage(name)).toThrow(NotFoundException);
+      expect(fs.unlinkSync).not.toHaveBeenCalled();
+    });
+
     it('should throw NotFoundException when image does not exist', () => {
       (fs.existsSync as jest.Mock).mockReturnValue(false);
       expect(() => service.deleteImage('missing.png')).toThrow(

@@ -15,15 +15,22 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import type { Response } from 'express';
-import { ConfigService } from '@nestjs/config';
 import {
   existsSync,
   writeFileSync,
   readdirSync,
-  statSync,
+  lstatSync,
   unlinkSync,
 } from 'fs';
 import { join, basename } from 'path';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtPayload } from '../auth/dto/auth.dto';
+import { FileUrlService } from '../../common/files/file-url.service';
+import {
+  canAccessFile,
+  isPrivateFile,
+  ownedFileName,
+} from '../../common/files/private-files';
 import {
   ApiTags,
   ApiOperation,
@@ -40,23 +47,16 @@ import {
   GeneratePdfWithImagesDto,
 } from './dto/generate-pdf.dto';
 import { formatFileSize } from '../../common/utils/file.utils';
-import {
-  STORAGE_PATHS,
-  sanitizeFilename,
-} from '../../common/utils/storage-paths';
+import { STORAGE_PATHS } from '../../common/utils/storage-paths';
 
 @ApiTags('Generate PDF')
 @Controller('generate-pdf')
 export class PdfController {
-  private readonly publicUrl: string;
-
   constructor(
     private readonly pdfService: PdfService,
     private readonly templateService: TemplateService,
-    private readonly configService: ConfigService,
-  ) {
-    this.publicUrl = this.configService.get<string>('publicUrl')!;
-  }
+    private readonly fileUrls: FileUrlService,
+  ) {}
 
   /**
    * POST /generate-pdf/download/:templateId
@@ -108,6 +108,7 @@ export class PdfController {
   async generatePdfAndSave(
     @Param('templateId') templateId: string,
     @Body() body: GeneratePdfDto | Record<string, unknown>,
+    @CurrentUser() user: JwtPayload,
   ) {
     const jsonData = (body as GeneratePdfDto).jsonData || body;
 
@@ -122,14 +123,14 @@ export class PdfController {
     );
 
     // Generate unique filename
-    const fileName = `documento_${Date.now()}.pdf`;
+    const fileName = ownedFileName('documento.pdf', user);
     const filePath = join(STORAGE_PATHS.pdfsOthers, fileName);
 
     // Save the PDF
-    writeFileSync(filePath, pdfBuffer);
+    writeFileSync(filePath, pdfBuffer, { flag: 'wx' });
 
     // Build file URL
-    const fileUrl = `${this.publicUrl}/pdfs/others/${fileName}`;
+    const fileUrl = this.fileUrls.sign('others', fileName);
 
     return {
       success: true,
@@ -204,6 +205,7 @@ export class PdfController {
   async generatePdfWithImagesAndSave(
     @Param('templateId') templateId: string,
     @Body() body: GeneratePdfWithImagesDto,
+    @CurrentUser() user: JwtPayload,
   ) {
     const { jsonData, images } = body;
 
@@ -225,14 +227,14 @@ export class PdfController {
     );
 
     // Generate unique filename
-    const fileName = `documento_con_imagenes_${Date.now()}.pdf`;
+    const fileName = ownedFileName('documento_con_imagenes.pdf', user);
     const filePath = join(STORAGE_PATHS.pdfsOthers, fileName);
 
     // Save the PDF
-    writeFileSync(filePath, pdfBuffer);
+    writeFileSync(filePath, pdfBuffer, { flag: 'wx' });
 
     // Build file URL
-    const fileUrl = `${this.publicUrl}/pdfs/others/${fileName}`;
+    const fileUrl = this.fileUrls.sign('others', fileName);
 
     return {
       success: true,
@@ -267,6 +269,7 @@ export class PdfController {
   @SwaggerResponse({ status: 200, description: 'Lista de PDFs' })
   listPdfs(
     @Param('type') type: string,
+    @CurrentUser() user: JwtPayload,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -293,19 +296,19 @@ export class PdfController {
 
     // Read and map files
     const allFiles = readdirSync(pdfDirPath)
-      .filter((file) => {
-        if (type === 'documents') {
-          return statSync(join(pdfDirPath, file)).isFile();
-        }
-        return file.toLowerCase().endsWith('.pdf');
-      })
+      .filter(
+        (file) =>
+          canAccessFile(user, file) &&
+          (type === 'documents' || file.toLowerCase().endsWith('.pdf')) &&
+          isPrivateFile(type, file),
+      )
       .map((file) => {
-        const stats = statSync(join(pdfDirPath, file));
+        const stats = lstatSync(join(pdfDirPath, file));
         return {
           name: file,
           size: formatFileSize(stats.size),
           createdAt: stats.birthtime,
-          fileUrl: `${this.publicUrl}/pdfs/${type}/${file}`,
+          fileUrl: this.fileUrls.sign(type, file),
         };
       })
       .sort(
@@ -387,7 +390,9 @@ export class PdfController {
           cb(null, destDir);
         },
         filename: (req, file, cb) => {
-          cb(null, sanitizeFilename(file.originalname));
+          // El dueño sale del usuario autenticado, nunca del cliente.
+          const { user } = req as unknown as { user: JwtPayload };
+          cb(null, ownedFileName(file.originalname, user));
         },
       }),
       fileFilter: (req, file, cb) => {
@@ -418,7 +423,7 @@ export class PdfController {
       throw new BadRequestException('No se proporcionó ningún archivo PDF');
     }
 
-    const fileUrl = `${this.publicUrl}/pdfs/${type}/${file.filename}`;
+    const fileUrl = this.fileUrls.sign(type, file.filename);
 
     return {
       success: true,
@@ -445,7 +450,11 @@ export class PdfController {
   })
   @ApiParam({ name: 'fileName', description: 'Nombre del archivo' })
   @SwaggerResponse({ status: 200, description: 'PDF eliminado' })
-  deletePdf(@Param('type') type: string, @Param('fileName') fileName: string) {
+  deletePdf(
+    @Param('type') type: string,
+    @Param('fileName') fileName: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
     const validTypes = ['con_firma', 'others', 'documents'];
     if (!validTypes.includes(type)) {
       throw new BadRequestException(
@@ -463,16 +472,15 @@ export class PdfController {
       );
     }
 
-    const filePath = join(STORAGE_PATHS.pdfs, type, fileName);
-
-    if (!existsSync(filePath)) {
+    // Un archivo ajeno responde igual que uno inexistente.
+    if (!canAccessFile(user, fileName) || !isPrivateFile(type, fileName)) {
       throw new NotFoundException(
         `Archivo ${fileName} no encontrado en ${type}`,
       );
     }
 
     // Delete file
-    unlinkSync(filePath);
+    unlinkSync(join(STORAGE_PATHS.pdfs, type, fileName));
 
     return {
       success: true,

@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { FileUrlService } from '../../common/files/file-url.service';
+import { UserRole } from '../auth/dto/auth.dto';
 import { DocumentController } from './document.controller';
 import {
   DocumentService,
@@ -21,6 +22,7 @@ jest.mock('path', () => ({
 }));
 
 jest.mock('../../common/utils/storage-paths', () => ({
+  ...jest.requireActual<object>('../../common/utils/storage-paths'),
   STORAGE_PATHS: {
     pdfs: '/fake/pdfs',
   },
@@ -34,7 +36,13 @@ describe('DocumentController', () => {
   let controller: DocumentController;
   let documentService: { generateDocument: jest.Mock; getMimeType: jest.Mock };
   let templateService: { findTemplate: jest.Mock };
-  let configService: { get: jest.Mock };
+  let fileUrls: { sign: jest.Mock };
+  const user = {
+    sub: 'user-1',
+    email: 'u@test.local',
+    rol: UserRole.ADMIN,
+    tenantId: 'tenant-1',
+  };
   let mockResponse: any;
 
   beforeEach(async () => {
@@ -47,14 +55,18 @@ describe('DocumentController', () => {
     templateService = {
       findTemplate: jest.fn((id: string) => `/fake/templates/${id}.docx`),
     };
-    configService = { get: jest.fn((key: string) => 'http://test.com') };
+    fileUrls = {
+      sign: jest.fn(
+        (type: string, name: string) => `http://test.com/pdfs/${type}/${name}`,
+      ),
+    };
 
     const module = await Test.createTestingModule({
       controllers: [DocumentController],
       providers: [
         { provide: DocumentService, useValue: documentService },
         { provide: TemplateService, useValue: templateService },
-        { provide: ConfigService, useValue: configService },
+        { provide: FileUrlService, useValue: fileUrls },
       ],
     }).compile();
 
@@ -157,6 +169,7 @@ describe('DocumentController', () => {
         controller.generateDocumentAndSave(
           'tpl',
           {} as any,
+          user,
           undefined,
           undefined,
         ),
@@ -168,6 +181,7 @@ describe('DocumentController', () => {
         controller.generateDocumentAndSave(
           'tpl',
           { title: 'Test' },
+          user,
           undefined,
           undefined,
         ),
@@ -178,12 +192,15 @@ describe('DocumentController', () => {
       const result = await controller.generateDocumentAndSave(
         'tpl',
         { title: 'Test' },
+        user,
         'pdf',
         undefined,
       );
 
       expect(result.success).toBe(true);
-      expect(result.data.fileName).toMatch(/^documento_\d+\.pdf$/);
+      expect(result.data.fileName).toMatch(
+        /^t~tenant-1_[0-9a-f]{16}_\d+_documento\.pdf$/,
+      );
       expect(result.data.fileUrl).toContain('/pdfs/documents/');
       expect(result.data.format).toBe('pdf');
     });

@@ -56,6 +56,12 @@
 | `SRI_RECEPTION_WSDL`     | URL personalizada recepción    | Dejar vacío para usar default          |
 | `SRI_AUTHORIZATION_WSDL` | URL personalizada autorización | Dejar vacío para usar default          |
 
+### Archivos generados y subidos
+
+| Variable              | Descripción                                              | Obligatorio |
+| --------------------- | -------------------------------------------------------- | ----------- |
+| `PDF_URL_TTL_SECONDS` | Vigencia en segundos de los enlaces firmados de `/pdfs`. Entero positivo; por defecto `86400`. Con otro valor la API no arranca | ❌ |
+
 ### Directorios
 
 | Variable        | Descripción                       |

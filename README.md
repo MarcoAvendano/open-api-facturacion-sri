@@ -337,6 +337,9 @@ POST /sri/factura/emitir
 | `POST` | `/generate-pdf/save/:templateId` | Generar y guardar en servidor |
 | `POST` | `/generate-pdf/with-images/download/:templateId` | PDF con imágenes |
 | `GET` | `/generate-pdf/list/:type` | Listar PDFs generados |
+| `GET` | `/pdfs/:type/:fileName` | Abrir un archivo con su enlace firmado |
+
+Cada archivo guardado o subido pertenece al tenant que lo creó, y su `fileUrl` es un enlace firmado con caducidad. Ver [docs/api-sri.md](./docs/api-sri.md#archivos-generados-y-subidos).
 
 ### Firma Digital
 
@@ -423,6 +426,7 @@ Copia `.env.example` como punto de partida. Las variables marcadas con ✅ son o
 | -------- | ----------- | ------- |
 | `CARBONE_API` ✅ | URL del servidor Carbone | `http://carbone-server:3000` |
 | `CARBONE_CONVERT_TO` | Formato de salida | `pdf` |
+| `PDF_URL_TTL_SECONDS` | Vigencia de los enlaces firmados de `/pdfs` (segundos) | `86400` |
 
 ---
 

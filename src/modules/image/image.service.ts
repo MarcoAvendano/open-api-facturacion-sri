@@ -106,8 +106,10 @@ export class ImageService {
    */
   deleteImage(fileName: string): boolean {
     const filePath = join(this.getImagesDir(), fileName);
+    // Un nombre con ruta saldría de la carpeta y borraría archivos ajenos
+    const esNombre = !/[/\\\0]|^\.{1,2}$/.test(fileName);
 
-    if (!existsSync(filePath)) {
+    if (!esNombre || !existsSync(filePath)) {
       throw new NotFoundException(`Imagen ${fileName} no encontrada`);
     }
 
