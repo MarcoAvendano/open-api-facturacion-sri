@@ -329,6 +329,18 @@ describe('RealtimeService', () => {
       ]);
     });
 
+    it('una consulta colgada no frena los eventos de otros comprobantes', async () => {
+      const owner = { emisorId: 'e-1', tenantId: 'tenant-1' };
+      resolver.resolve
+        .mockReturnValueOnce(new Promise(() => undefined))
+        .mockResolvedValue(owner);
+
+      void service.handleComprobanteCreado(payload);
+      await service.handleComprobanteCreado({ ...payload, claveAcceso: 'z' });
+
+      expect(uno).toHaveLength(1);
+    });
+
     it('certificado.eliminado no envía el tenantId usado para enrutar', () => {
       const data = { fileName: 'x', emisoresActualizados: 1 };
       service.handleCertificadoEliminado({ ...data, tenantId: 'tenant-1' });

@@ -23,8 +23,8 @@ export class RealtimeService {
   private readonly logger = new Logger(RealtimeService.name);
   private readonly connections = new Map<string, ClientConnection>();
   private readonly jwtSecret: string;
-  /** Entrega en curso: la siguiente espera, para conservar el orden. */
-  private pending: Promise<void> = Promise.resolve();
+  /** Última entrega en curso de cada comprobante, para conservar su orden. */
+  private readonly pending = new Map<unknown, Promise<void>>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -107,11 +107,19 @@ export class RealtimeService {
     data: Record<string, unknown>,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    const delivery = this.pending.then(async () => {
+    const clave = payload.claveAcceso;
+    const previous = this.pending.get(clave) ?? Promise.resolve();
+    const delivery = previous.then(async () => {
       const owner = await this.eventOwner.resolve(payload);
       this.sendToTenant(event, data, owner?.tenantId);
     });
-    this.pending = delivery.catch(() => undefined);
+
+    const settled = delivery
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.pending.get(clave) === settled) this.pending.delete(clave);
+      });
+    this.pending.set(clave, settled);
     return delivery;
   }
 

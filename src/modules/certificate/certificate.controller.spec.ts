@@ -604,6 +604,17 @@ describe('CertificateController: propiedad de certificados', () => {
       await fails(who, fields, status);
     });
 
+    it('un fallo del disco responde 500 sin exponer la ruta del servidor', async () => {
+      process.env.CERTS_DIR = join(dir, EXISTING[0]);
+      const res = await upload('a', ok(RUC_A)).expect(500);
+      process.env.CERTS_DIR = dir;
+
+      expect(JSON.stringify(res.body)).not.toContain(dir);
+      expect(validate).not.toHaveBeenCalled();
+      expect(files()).toEqual(EXISTING);
+      expectOriginalsIntact();
+    });
+
     it('una subida cortada no deja nada en el disco', async () => {
       const boundary = 'XB';
       const body =

@@ -282,12 +282,10 @@ export class CertificateController {
 
     const fileName = generateCertificateFilename(file.originalname);
     const filePath = join(STORAGE_PATHS.certs, fileName);
+    this.storeFile(filePath, file.buffer);
     let vinculado = false;
 
     try {
-      // `wx` falla antes que reemplazar un archivo existente
-      writeFileSync(filePath, file.buffer, { flag: 'wx' });
-
       // Validate certificate expiry
       const validation = this.certificateService.validateCertificateExpiry(
         fileName,
@@ -365,7 +363,7 @@ export class CertificateController {
       return response;
     } catch (error) {
       // Sin vincular nadie puede usar el archivo: no se conserva
-      if (!vinculado) rmSync(filePath, { force: true });
+      if (!vinculado) this.discardFile(filePath);
 
       if (error instanceof HttpException) {
         throw error;
@@ -389,6 +387,35 @@ export class CertificateController {
    */
   async decryptPassword(encryptedPassword: string): Promise<string> {
     return this.encryptionService.decrypt(encryptedPassword);
+  }
+
+  /** `wx` falla antes que reemplazar un archivo existente. */
+  private storeFile(filePath: string, content: Buffer): void {
+    try {
+      writeFileSync(filePath, content, { flag: 'wx' });
+    } catch (error) {
+      this.logger.error(
+        `No se pudo guardar el certificado: ${(error as Error).message}`,
+      );
+      // Si ya existía, el archivo es de otro: no se toca
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        this.discardFile(filePath);
+      }
+      throw new InternalServerErrorException(
+        'No se pudo guardar el certificado. Intente nuevamente.',
+      );
+    }
+  }
+
+  /** No lanza: el error que importa es el que motivó el descarte. */
+  private discardFile(filePath: string): void {
+    try {
+      rmSync(filePath, { force: true });
+    } catch (error) {
+      this.logger.error(
+        `No se pudo borrar el archivo subido: ${(error as Error).message}`,
+      );
+    }
   }
 
   /**
