@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { EmisionCacheService } from '../../common/cache/emision-cache.service';
 import { pgInput, pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -72,7 +73,10 @@ type CertificadoVinculado = Pick<
 
 @Injectable()
 export class EmisoresRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly emisionCache: EmisionCacheService,
+  ) {}
 
   private selectPublico() {
     return this.db.orm.select(columnasPublicas).from(emisores);
@@ -149,10 +153,12 @@ export class EmisoresRepository {
   }
 
   async update(id: string, changes: EmisoresUpdate): Promise<void> {
-    await this.db.orm
+    const rows = await this.db.orm
       .update(emisores)
       .set({ ...changes, updated_at: sql`now()` })
-      .where(eq(emisores.id, id));
+      .where(eq(emisores.id, id))
+      .returning({ ruc: emisores.ruc });
+    await this.olvidarEnCache(rows);
   }
 
   /** Guarda el P12 subido por emisor; anula la contraseña en texto plano. */
@@ -166,7 +172,7 @@ export class EmisoresRepository {
       | 'certificado_sujeto'
     >,
   ): Promise<void> {
-    await this.db.orm
+    const rows = await this.db.orm
       .update(emisores)
       .set({
         ...certificado,
@@ -177,7 +183,9 @@ export class EmisoresRepository {
         certificado_updated_at: sql`now()`,
         updated_at: sql`now()`,
       })
-      .where(eq(emisores.id, id));
+      .where(eq(emisores.id, id))
+      .returning({ ruc: emisores.ruc });
+    await this.olvidarEnCache(rows);
   }
 
   /** No borra `certificado_nombre`. */
@@ -189,7 +197,7 @@ export class EmisoresRepository {
     nombre: string,
     alcance: AlcanceEmisores,
   ): Promise<Pick<EmisoresSelect, 'id' | 'ruc' | 'tenant_id'>[]> {
-    return this.db.orm
+    const rows = await this.db.orm
       .update(emisores)
       .set({
         ...sinCertificado,
@@ -202,6 +210,8 @@ export class EmisoresRepository {
         ruc: emisores.ruc,
         tenant_id: emisores.tenant_id,
       });
+    await this.olvidarEnCache(rows);
+    return rows;
   }
 
   async findResumenByCertificado(
@@ -297,8 +307,13 @@ export class EmisoresRepository {
       })
       .from(previo)
       .where(eq(emisores.id, previo.id))
-      .returning({ nombre: previo.nombre });
+      .returning({ nombre: previo.nombre, ruc: emisores.ruc });
+    await this.olvidarEnCache(rows);
     return rows.flatMap((row) => row.nombre ?? []);
+  }
+
+  private olvidarEnCache(rows: { ruc: string }[]): Promise<void> {
+    return this.emisionCache.olvidarEmisores(rows.map((row) => row.ruc));
   }
 
   async findCertificadoActivoByRuc(

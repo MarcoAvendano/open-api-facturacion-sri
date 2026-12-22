@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import {
+  claveEmisor,
+  clavePuntoEmision,
+} from '../../../common/cache/emision-cache.service';
 import type { Cache } from 'cache-manager';
 import { and, asc, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import {
@@ -315,7 +319,7 @@ export class SriRepositoryService {
 
   async findEmisorByRuc(ruc: string): Promise<EmisorParaEmitir | null> {
     // Verificar cache Redis distribuido
-    const cacheKey = `emisor:ruc:${ruc}`;
+    const cacheKey = claveEmisor(ruc);
     const cached = await this.cacheManager.get<EmisorParaEmitir>(cacheKey);
     if (cached) {
       return cached;
@@ -347,7 +351,7 @@ export class SriRepositoryService {
     puntoEmision: string,
   ): Promise<PuntoEmisionIds | null> {
     // Verificar cache Redis distribuido
-    const cacheKey = `punto-emision:${emisorId}:${establecimiento}:${puntoEmision}`;
+    const cacheKey = clavePuntoEmision(emisorId, establecimiento, puntoEmision);
     const cached = await this.cacheManager.get<PuntoEmisionIds>(cacheKey);
     if (cached) {
       return cached;

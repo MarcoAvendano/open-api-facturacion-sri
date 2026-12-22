@@ -1,3 +1,5 @@
+import { createCache } from 'cache-manager';
+import { EmisionCacheService } from '../../src/common/cache/emision-cache.service';
 import { PuntosEmisionRepository } from '../../src/modules/puntos-emision/puntos-emision.repository';
 import { connectTestDatabase, type TestDatabase } from './connect';
 
@@ -12,7 +14,10 @@ describe('PuntosEmisionRepository', () => {
 
   beforeAll(async () => {
     db = await connectTestDatabase();
-    repository = new PuntosEmisionRepository(db);
+    repository = new PuntosEmisionRepository(
+      db,
+      new EmisionCacheService(createCache()),
+    );
   });
 
   beforeEach(async () => {

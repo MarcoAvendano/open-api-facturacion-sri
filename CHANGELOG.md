@@ -58,6 +58,9 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - Un comprobante con una solicitud de anulación pendiente no se puede reintentar ni anular directamente (400), y una solicitud no se puede aceptar si el SRI ya autorizó el comprobante.
 - El evento `comprobante.anulado` informa el estado real anterior al aceptar una solicitud, en lugar de `AUTORIZADO` siempre.
 - El RIDE imprime el subtotal de cada línea, que salía en 0.
+- `POST /sri/sincronizar` solo procesa los comprobantes del `rucEmisor` indicado; antes alcanzaba a los de todos los tenants.
+- Las notas de crédito, notas de débito y guías de remisión emiten `comprobante.autorizado` y `comprobante.rechazado`, como ya hacían facturas y retenciones. Los webhooks suscritos empiezan a recibir los tipos 04, 05 y 06.
+- Los cambios en un emisor, su certificado o un punto de emisión se aplican enseguida al emitir, sin esperar los 5 minutos de la caché.
 - La caché de emisores y puntos de emisión se guarda en Redis (base 1) y la comparten todas las instancias; antes quedaba en la memoria de cada proceso. No incluye el certificado ni sus contraseñas, y si Redis no responde se lee de PostgreSQL.
 
 > Los siguientes cambios están planificados y propuestos para las próximas versiones del proyecto.

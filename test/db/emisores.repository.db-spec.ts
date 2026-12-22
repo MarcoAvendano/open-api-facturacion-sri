@@ -1,3 +1,5 @@
+import { createCache } from 'cache-manager';
+import { EmisionCacheService } from '../../src/common/cache/emision-cache.service';
 import { EmisoresRepository } from '../../src/modules/emisores/emisores.repository';
 import type { EmisoresSelect } from '../../src/database/schema';
 import { connectTestDatabase, type TestDatabase } from './connect';
@@ -43,7 +45,10 @@ describe('EmisoresRepository', () => {
 
   beforeAll(async () => {
     db = await connectTestDatabase();
-    repository = new EmisoresRepository(db);
+    repository = new EmisoresRepository(
+      db,
+      new EmisionCacheService(createCache()),
+    );
   });
 
   beforeEach(async () => {

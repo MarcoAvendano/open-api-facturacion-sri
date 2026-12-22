@@ -38,6 +38,9 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S32: The database health check answers the same bodies and statuses as before, up and down.
 - S33: ESLint fails on any import of `pg` outside `src/database/`, and on `drizzle-orm/node-postgres` too, in `src/`. Database tests in `test/db/` may use `pg`.
 - S34: The cache of issuers and emission points lives in Redis (database 1) and every instance shares it, with its expiry. The certificate and its passwords never enter it. If Redis is down or hangs, reads and writes of the cache fail fast (at most 1 s) and the data comes from PostgreSQL. This replaces the cached issuer shape of S24.
+- S35: Every write that changes an issuer, its certificate or an emission point drops its cache entry after writing, so the next emission reads the new data. Other entries stay cached. If Redis is down, the old entry lasts until it expires.
+- S36: `POST /sri/sincronizar` processes only comprobantes of the validated issuer, by its id; the body cannot widen that. SUPERADMIN: only `rucEmisor` when given, otherwise all.
+- S37: Credit notes, debit notes and guides emit `comprobante.autorizado`, or `comprobante.rechazado` for RECHAZADO, DEVUELTA and NO AUTORIZADO, once, after the comprobante is stored, with the payload of facturas. Nothing is emitted while EN PROCESO.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -61,6 +64,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T9b (S28-S30) Tenantless listing, pending cancellation requests and RIDE line subtotal.
 - [x] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 - [x] T11 (S34) Cache in Redis.
+- [x] T12 (S35-S37) Cache invalidation, sync filter and events of notes and guides.
 
 ## Log
 
@@ -123,3 +127,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L57 Native review of `80ee59d..a05be7e` (late SRI answers and T10): approved; the test it asked for, a health check that fails after startup, was added. All tasks are done. Pending user decisions: the sync leak of L54 and the open items of L44, L47 and L52.
 - L58 User: "corrije la cache" (L52 c). Replaced `cache-manager-ioredis-yet`, made for cache-manager 5, with a small store over `ioredis`. Checked on a real Redis: shared, expires, hangs, stops, restarts, boots without it, closes its connections. Not changed: nothing invalidates the cache, so a deactivated issuer or a newly uploaded certificate takes up to 5 minutes to be seen when issuing, as before.
 - L59 Native review of T11 (`aeae38d..8d4e028`): approved. Added the warning it asked for when Redis rejects commands, at most one per minute. Left: while Redis hangs, a lookup can wait up to 2 s (read and write).
+- L60 User: "implementa 1, 2 y 3" (1: refresh the cache when an issuer or emission point changes; 2: the sync leak of L54; 3: notes and guides announce authorization or rejection). Retenciones already announced, unlike what the user had been told.
+- L61 Found, not changed: the SOAP client reports a rejection as `NO AUTORIZADO`, never `RECHAZADO`, and facturas ignore it, so they do not announce real rejections; retenciones announce `EN PROCESO` as rejected; a retry announces nothing for any type (L55).

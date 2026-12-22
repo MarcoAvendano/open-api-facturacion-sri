@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { EmisionCacheService } from '../../common/cache/emision-cache.service';
 import { pgInput } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -24,7 +25,10 @@ export type SecuencialConPunto = SecuencialesSelect &
 
 @Injectable()
 export class PuntosEmisionRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly emisionCache: EmisionCacheService,
+  ) {}
 
   private selectConEstablecimiento() {
     return this.db.orm
@@ -185,6 +189,16 @@ export class PuntosEmisionRepository {
       .update(puntos_emision)
       .set(changes)
       .where(eq(puntos_emision.id, id));
+    const [punto] = await this.selectConEstablecimiento().where(
+      eq(puntos_emision.id, id),
+    );
+    if (punto) {
+      await this.emisionCache.olvidarPuntoEmision(
+        punto.emisor_id,
+        punto.establecimiento,
+        punto.punto_emision,
+      );
+    }
   }
 
   async findSecuencialesByEmisor(

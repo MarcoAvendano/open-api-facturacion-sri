@@ -1,6 +1,7 @@
 import { Module, Global } from '@nestjs/common';
 import { CacheModule } from '@nestjs/cache-manager';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { EmisionCacheService } from './emision-cache.service';
 import { RedisCacheStore } from './redis-cache.store';
 
 /**
@@ -35,6 +36,7 @@ import { RedisCacheStore } from './redis-cache.store';
       },
     }),
   ],
-  exports: [CacheModule],
+  providers: [EmisionCacheService],
+  exports: [CacheModule, EmisionCacheService],
 })
 export class RedisCacheModule {}
