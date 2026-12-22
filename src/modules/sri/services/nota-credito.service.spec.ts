@@ -1,3 +1,5 @@
+// Jest mocks are plain functions, so passing them unbound is safe
+/* eslint-disable @typescript-eslint/unbound-method */
 import { Test } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -9,8 +11,12 @@ import { SriSoapClient } from './sri-soap.client';
 import { SriRepositoryService } from './sri-repository.service';
 import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
+import { IdentificacionValidatorService } from './identificacion-validator.service';
+import { ConfigService } from '@nestjs/config';
+import { DatabaseService } from '../../../database';
+import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateNotaCreditoDto } from '../dto';
-import { TipoIdentificacion, Ambiente, TipoEmision } from '../constants';
+import { TipoIdentificacion, Ambiente } from '../constants';
 
 /**
  * Tests unitarios para NotaCreditoService.emitirNotaCredito
@@ -26,10 +32,15 @@ describe('NotaCreditoService — Emisión', () => {
   let xmlStorage: jest.Mocked<XmlStorageService>;
   let base: jest.Mocked<SriBaseService>;
   let eventEmitter: jest.Mocked<EventEmitter2>;
+  let catalogoValidator: jest.Mocked<CatalogoValidatorService>;
 
   const mockClient = {
     query: jest.fn().mockResolvedValue({ rows: [{ id: 'row-uuid-1' }] }),
   };
+
+  const PROVEEDOR_RUC = '1790012345001';
+  // Transaction boundaries, to tell which calls ran inside one
+  const tx = { begin: jest.fn(), commit: jest.fn(), rollback: jest.fn() };
 
   const mockEmisor = {
     id: 'emisor-uuid-1',
@@ -92,7 +103,66 @@ describe('NotaCreditoService — Emisión', () => {
     } as any as CreateNotaCreditoDto;
   }
 
+  /** Names of the collaborator calls, in the order they happened */
+  function steps(): string[] {
+    const tracked: [string, unknown][] = [
+      ['begin', tx.begin],
+      ['commit', tx.commit],
+      ['rollback', tx.rollback],
+      ['findEmisorByRuc', repository.findEmisorByRuc],
+      ['findPuntoEmision', repository.findPuntoEmision],
+      ['getNextSecuencial', repository.getNextSecuencial],
+      ['createComprobante', repository.createComprobante],
+      ['createDetalles', repository.createDetalles],
+      ['createImpuestos', repository.createImpuestos],
+      ['createTotales', repository.createTotales],
+      ['saveXml', repository.saveXml],
+      ['createInfoAdicional', repository.createInfoAdicional],
+      ['query', mockClient.query],
+      ['generate', claveAccesoService.generate],
+      ['build', xmlBuilderService.buildNotaCredito],
+      ['sign', xmlSignerService.signXmlForEmisor],
+      ['send', sriSoapClient.enviarYAutorizar],
+      ['saveAllXmls', xmlStorage.saveAllXmls],
+      ['emit', eventEmitter.emit],
+    ];
+    return tracked
+      .flatMap(([name, mock]) =>
+        (mock as jest.Mock).mock.invocationCallOrder.map((at) => ({
+          at,
+          name,
+        })),
+      )
+      .sort((a, b) => a.at - b.at)
+      .map((step) => step.name);
+  }
+
+  /** Every write of the comprobante must use the transaction's client */
+  function expectWritesOnClient(): void {
+    for (const write of [
+      repository.createComprobante,
+      repository.createDetalles,
+      repository.createImpuestos,
+      repository.createTotales,
+      repository.createInfoAdicional,
+      repository.saveXml,
+    ]) {
+      const { calls } = (write as unknown as jest.Mock<unknown, unknown[]>)
+        .mock;
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) expect(call[call.length - 1]).toBe(mockClient);
+    }
+  }
+
+  function expectNothingIssued(): void {
+    expect(xmlSignerService.signXmlForEmisor).not.toHaveBeenCalled();
+    expect(sriSoapClient.enviarYAutorizar).not.toHaveBeenCalled();
+    expect(repository.createComprobante).not.toHaveBeenCalled();
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+  }
+
   beforeEach(async () => {
+    jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
         NotaCreditoService,
@@ -163,19 +233,39 @@ describe('NotaCreditoService — Emisión', () => {
             readXml: jest.fn(),
           },
         },
+        // Real validations and RUC injection; only their I/O is replaced
+        SriBaseService,
+        IdentificacionValidatorService,
         {
-          provide: SriBaseService,
+          provide: CatalogoValidatorService,
           useValue: {
-            validarIdentificacion: jest.fn(),
-            validarTipoIdentificacionCatalogo: jest
+            validateTipoIdentificacion: jest
               .fn()
-              .mockResolvedValue(undefined),
-            validarImpuestosDetalles: jest.fn().mockResolvedValue(undefined),
-            validarFormasPagoCatalogo: jest.fn().mockResolvedValue(undefined),
-            validarDocumentoSustentoCatalogo: jest
+              .mockResolvedValue({ valid: true }),
+            validateImpuestos: jest
               .fn()
-              .mockResolvedValue(undefined),
-            getDefaultAmbiente: jest.fn().mockReturnValue(Ambiente.PRUEBAS),
+              .mockResolvedValue({ valid: true, errors: [] }),
+            validateRetenciones: jest
+              .fn()
+              .mockResolvedValue({ valid: true, errors: [] }),
+            validateFormasPago: jest
+              .fn()
+              .mockResolvedValue({ valid: true, errors: [] }),
+            validateDocumentoSustento: jest
+              .fn()
+              .mockResolvedValue({ valid: true }),
+          },
+        },
+        {
+          provide: ConfigService,
+          useValue: { get: jest.fn().mockReturnValue('development') },
+        },
+        {
+          provide: DatabaseService,
+          useValue: {
+            query: jest
+              .fn()
+              .mockResolvedValue({ rows: [{ valor: PROVEEDOR_RUC }] }),
           },
         },
         {
@@ -193,16 +283,29 @@ describe('NotaCreditoService — Emisión', () => {
     repository = module.get(SriRepositoryService);
     xmlStorage = module.get(XmlStorageService);
     base = module.get(SriBaseService);
+    jest.spyOn(base, 'validarIdentificacion');
+    jest.spyOn(base, 'getDefaultAmbiente');
     eventEmitter = module.get(EventEmitter2);
+    catalogoValidator = module.get(CatalogoValidatorService);
+    repository.executeInTransaction.mockImplementation(
+      async (fn: (client: unknown) => Promise<never>) => {
+        tx.begin();
+        try {
+          const value = await fn(mockClient);
+          tx.commit();
+          return value;
+        } catch (error) {
+          tx.rollback();
+          throw error;
+        }
+      },
+    );
   });
 
   // ==========================================
   // U-NC-01: Emisión exitosa — SRI autoriza
   // ==========================================
   it('U-NC-01: Emisión exitosa retorna NotaCreditoResponseDto con success=true', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -220,15 +323,67 @@ describe('NotaCreditoService — Emisión', () => {
     expect(result.claveAcceso).toHaveLength(49);
     expect(result.fechaAutorizacion).toBeDefined();
     expect(result.numeroAutorizacion).toBeDefined();
+
+    expect(steps()).toEqual([
+      'findEmisorByRuc',
+      'findPuntoEmision',
+      'getNextSecuencial',
+      'generate',
+      'build',
+      'sign',
+      'send',
+      'begin',
+      'createComprobante',
+      'createDetalles',
+      'createImpuestos',
+      'createTotales',
+      'saveAllXmls',
+      'saveXml',
+      'createInfoAdicional',
+      'commit',
+    ]);
+    expectWritesOnClient();
+    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
+      'pe-uuid-1',
+      '04',
+    ]);
+    expect(claveAccesoService.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ secuencial: '000000016' }),
+    );
+    expect(xmlSignerService.signXmlForEmisor).toHaveBeenCalledWith(
+      '<notaCredito>xml</notaCredito>',
+      '0924383631001',
+    );
+    expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
+      '<notaCredito>signed</notaCredito>',
+      '0702202604092438363100110010010000000161245294014',
+    );
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({
+        emisor_id: 'emisor-uuid-1',
+        punto_emision_id: 'pe-uuid-1',
+        tipo_comprobante: '04',
+        secuencial: '000000016',
+        clave_acceso: '0702202604092438363100110010010000000161245294014',
+        fecha_emision: '2026-02-07',
+        estado: 'AUTORIZADO',
+      }),
+      mockClient,
+    );
+    expect(repository.saveXml).toHaveBeenCalledWith(
+      {
+        comprobante_id: 'comp-uuid-1',
+        xml_firmado_path: '/xmls/firmado/test.xml',
+        xml_autorizado_path: undefined,
+      },
+      mockClient,
+    );
   });
 
   // ==========================================
   // U-NC-02: SRI devuelve comprobante (DEVUELTA)
   // ==========================================
   it('U-NC-02: SRI devuelve comprobante → estado=DEVUELTA', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: false,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -243,15 +398,18 @@ describe('NotaCreditoService — Emisión', () => {
     expect(result.success).toBe(false);
     expect(result.estado).toBe('DEVUELTA');
     expect(result.mensajes).toHaveLength(1);
+
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'DEVUELTA', estado_sri: 'DEVUELTA' }),
+      mockClient,
+    );
+    expect(tx.commit).toHaveBeenCalledTimes(1);
   });
 
   // ==========================================
   // U-NC-03: SRI rechaza comprobante (RECHAZADO)
   // ==========================================
   it('U-NC-03: SRI rechaza → estado=RECHAZADO', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: false,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -265,6 +423,12 @@ describe('NotaCreditoService — Emisión', () => {
 
     expect(result.success).toBe(false);
     expect(result.estado).toBe('RECHAZADO');
+
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'RECHAZADO', estado_sri: 'RECHAZADO' }),
+      mockClient,
+    );
+    expect(tx.commit).toHaveBeenCalledTimes(1);
   });
 
   // ==========================================
@@ -273,7 +437,11 @@ describe('NotaCreditoService — Emisión', () => {
   it('U-NC-04: Emisor no encontrado → lanza error', async () => {
     repository.findEmisorByRuc.mockResolvedValue(null as any);
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow();
+    const error = service.emitirNotaCredito(createValidDto());
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow('auto-generar secuencial');
+    expectNothingIssued();
   });
 
   // ==========================================
@@ -285,9 +453,11 @@ describe('NotaCreditoService — Emisión', () => {
       certificado_p12: null,
     } as any);
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
-      BadRequestException,
-    );
+    const error = service.emitirNotaCredito(createValidDto());
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow('no tiene certificado P12');
+    expectNothingIssued();
   });
 
   // ==========================================
@@ -296,18 +466,17 @@ describe('NotaCreditoService — Emisión', () => {
   it('U-NC-06: Punto de emisión no encontrado → lanza BadRequestException', async () => {
     repository.findPuntoEmision.mockResolvedValue(null as any);
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
-      BadRequestException,
-    );
+    const error = service.emitirNotaCredito(createValidDto());
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow('auto-generar secuencial');
+    expectNothingIssued();
   });
 
   // ==========================================
   // U-NC-07: Secuencial manual se respeta
   // ==========================================
   it('U-NC-07: Secuencial manual se respeta y no consulta BD', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -323,42 +492,55 @@ describe('NotaCreditoService — Emisión', () => {
     await service.emitirNotaCredito(dto);
 
     expect(repository.getNextSecuencial).not.toHaveBeenCalled();
+
+    expect(claveAccesoService.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ secuencial: '000000123' }),
+    );
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ secuencial: '000000123' }),
+      mockClient,
+    );
   });
 
   // ==========================================
   // U-NC-08: Validación de identificación falla
   // ==========================================
   it('U-NC-08: Identificación inválida → lanza error antes de buscar emisor', async () => {
-    base.validarIdentificacion.mockImplementation(() => {
-      throw new BadRequestException('Cédula inválida');
-    });
+    const dto = createValidDto();
+    dto.comprador.identificacion = '1710034060';
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
-      BadRequestException,
+    const error = service.emitirNotaCredito(dto);
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow(
+      'Identificación del comprador inválida',
     );
     expect(repository.findEmisorByRuc).not.toHaveBeenCalled();
+    expectNothingIssued();
   });
 
   // ==========================================
   // U-NC-09: Validación de documento sustento falla
   // ==========================================
   it('U-NC-09: Documento sustento inválido → lanza BadRequestException', async () => {
-    base.validarDocumentoSustentoCatalogo.mockRejectedValue(
-      new BadRequestException('Código de documento sustento inválido'),
-    );
+    catalogoValidator.validateDocumentoSustento.mockResolvedValue({
+      valid: false,
+      error: 'no existe',
+    });
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
-      BadRequestException,
+    const error = service.emitirNotaCredito(createValidDto());
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow(
+      'Código de documento sustento inválido',
     );
+    expectNothingIssued();
   });
 
   // ==========================================
   // U-NC-10: Clave de acceso generada con tipo NOTA_CREDITO (04)
   // ==========================================
   it('U-NC-10: Clave de acceso se genera con tipoComprobante=04', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -384,9 +566,6 @@ describe('NotaCreditoService — Emisión', () => {
   // U-NC-11: XML se construye y firma
   // ==========================================
   it('U-NC-11: XML se construye y se firma con certificado del emisor', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -409,9 +588,6 @@ describe('NotaCreditoService — Emisión', () => {
   // U-NC-12: Persistencia fallida emite evento persistencia_fallida
   // ==========================================
   it('U-NC-12: Falla en persistencia emite comprobante.persistencia_fallida', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     repository.createComprobante.mockRejectedValue(
       new Error('DB connection lost'),
     );
@@ -419,8 +595,6 @@ describe('NotaCreditoService — Emisión', () => {
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
       estado: 'AUTORIZADO',
-      fechaAutorizacion: '2026-02-07T12:00:00Z',
-      numeroAutorizacion: '1234567890',
       mensajes: [],
     });
 
@@ -428,23 +602,32 @@ describe('NotaCreditoService — Emisión', () => {
       'DB connection lost',
     );
 
-    expect(eventEmitter.emit).toHaveBeenCalledWith(
-      'comprobante.persistencia_fallida',
-      expect.objectContaining({
-        claveAcceso: expect.any(String),
-        error: 'DB connection lost',
-        tipoComprobante: '04',
-      }),
-    );
+    expect(eventEmitter.emit.mock.calls).toEqual([
+      [
+        'comprobante.persistencia_fallida',
+        {
+          claveAcceso: '0702202604092438363100110010010000000161245294014',
+          emisorRuc: '0924383631001',
+          tipoComprobante: '04',
+          error: 'DB connection lost',
+          timestamp: expect.any(Date) as Date,
+        },
+      ],
+    ]);
+    expect(steps().slice(-5)).toEqual([
+      'send',
+      'begin',
+      'createComprobante',
+      'rollback',
+      'emit',
+    ]);
+    expect(repository.createComprobante.mock.calls[0][1]).toBe(mockClient);
   });
 
   // ==========================================
   // U-NC-13: Ambiente por defecto cuando no se especifica
   // ==========================================
   it('U-NC-13: Usa ambiente por defecto (PRUEBAS) cuando dto no lo especifica', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -462,6 +645,11 @@ describe('NotaCreditoService — Emisión', () => {
     expect(base.getDefaultAmbiente).toHaveBeenCalled();
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
+    );
+
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ ambiente: Ambiente.PRUEBAS }),
+      mockClient,
     );
   });
 
@@ -488,19 +676,24 @@ describe('NotaCreditoService — Emisión', () => {
     expect(response.numeroAutorizacion).toBe('AUTH-001');
     expect(response.xmlAutorizado).toBe('<xml/>');
     expect(response.mensajes).toHaveLength(1);
+
+    expect(response).toEqual(result);
   });
 
   // ==========================================
   // U-NC-15: Validación de impuestos falla
   // ==========================================
   it('U-NC-15: Impuestos inválidos → lanza BadRequestException', async () => {
-    base.validarImpuestosDetalles.mockRejectedValue(
-      new BadRequestException('Código de impuesto inválido'),
-    );
+    catalogoValidator.validateImpuestos.mockResolvedValue({
+      valid: false,
+      errors: ['no existe'],
+    });
 
-    await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
-      BadRequestException,
-    );
+    const error = service.emitirNotaCredito(createValidDto());
+
+    await expect(error).rejects.toThrow(BadRequestException);
+    await expect(error).rejects.toThrow('Códigos de impuesto inválidos');
+    expectNothingIssued();
   });
 
   // ==========================================
@@ -512,15 +705,21 @@ describe('NotaCreditoService — Emisión', () => {
     await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
       'SRI timeout',
     );
+
+    expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
+      '<notaCredito>signed</notaCredito>',
+      '0702202604092438363100110010010000000161245294014',
+    );
+    expect(eventEmitter.emit).not.toHaveBeenCalledWith(
+      'comprobante.autorizado',
+      expect.anything(),
+    );
   });
 
   // ==========================================
   // U-NC-17: Info adicional se persiste cuando existe
   // ==========================================
   it('U-NC-17: Info adicional se persiste cuando existe en el DTO', async () => {
-    repository.executeInTransaction.mockImplementation(async (fn: any) =>
-      fn(mockClient),
-    );
     sriSoapClient.enviarYAutorizar.mockResolvedValue({
       success: true,
       claveAcceso: '0702202604092438363100110010010000000161245294014',
@@ -535,6 +734,22 @@ describe('NotaCreditoService — Emisión', () => {
 
     await service.emitirNotaCredito(dto);
 
-    expect(repository.createInfoAdicional).toHaveBeenCalled();
+    expect(repository.createInfoAdicional.mock.calls).toEqual([
+      [
+        [
+          {
+            comprobante_id: 'comp-uuid-1',
+            nombre: 'observacion',
+            valor: 'NC por devolución',
+          },
+          {
+            comprobante_id: 'comp-uuid-1',
+            nombre: 'RUCProveedorSistema',
+            valor: PROVEEDOR_RUC,
+          },
+        ],
+        mockClient,
+      ],
+    ]);
   });
 });

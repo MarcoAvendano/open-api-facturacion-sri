@@ -48,7 +48,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
 - [x] T7 (S6) `puntos-emision`.
 - [x] T7b (S22) Address required for a new establishment. Inline.
-- [ ] T7c (S23) Repair the emission specs. Worker.
+- [x] T7c (S23) Repair the emission specs. Worker.
 - [ ] T8 (S24) (S5) `sri` reads.
 - [ ] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
@@ -97,3 +97,6 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L40 Second verification of the lost connection fix (`cfaeaa2`): 300 transactions with 43 random cuts, no crash, no inconsistent rows and no leaked connection; emission sequentials still consecutive. Native review of `a9eaa6a..cfaeaa2`: approved. `puntos-emision` and `secuenciales` checked over HTTP on the booted app.
 - L41 (user): "haz la direccion obligatoria y luego sigue con los tests para luego implementar T8 y T9".
 - L42 Four of the five red specs fail because their `SriBaseService` mock lacks `injectProveedorRucInfoAdicional`; `factura.service.emitir` ends the process with an unhandled rejection ("Para preview, el secuencial es obligatorio").
+- L43 T7c: the whole unit suite passes for the first time (50 files, 1013 tests) and `tsc` is clean, so the L3 baseline no longer applies: any red spec is a regression. 27 deliberate breaks of the emission services were all detected.
+- L44 Found, not changed: credit notes, debit notes and guides never emit `comprobante.autorizado` or `comprobante.rechazado`, so webhooks and SSE get nothing for them; only facturas keep a `PENDIENTE` record when the SRI call fails; facturas check `certificado_nombre` and the others `certificado_p12`. `test:e2e` for `sri-emitir` still fails because its module lacks `RideService`.
+- L45 Suspicion for T8 (S24): the pagination cursor is built from a JavaScript date (milliseconds) and compared with `created_at` (microseconds), so rows created in the same millisecond may be skipped between pages.

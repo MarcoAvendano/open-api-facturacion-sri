@@ -1,3 +1,5 @@
+// Jest mocks are plain functions, so passing them unbound is safe
+/* eslint-disable @typescript-eslint/unbound-method */
 import { Test } from '@nestjs/testing';
 import {
   UnauthorizedException,
@@ -45,6 +47,7 @@ describe('AuthController', () => {
             refreshToken: jest.fn(),
             register: jest.fn(),
             changePassword: jest.fn(),
+            getProfile: jest.fn(),
           },
         },
       ],
@@ -148,27 +151,36 @@ describe('AuthController', () => {
   });
 
   describe('GET /auth/me', () => {
-    it('debe retornar los datos del usuario autenticado', () => {
-      const result = controller.getProfile(mockUser);
-
-      expect(result).toEqual({
-        id: mockUser.sub,
-        email: mockUser.email,
-        rol: mockUser.rol,
-        tenantId: mockUser.tenantId,
-      });
+    const profile = (user: JwtPayload) => ({
+      id: user.sub,
+      email: user.email,
+      rol: user.rol,
+      tenantId: user.tenantId,
+      tenantNombre: user.tenantId ? 'Tenant ABC' : null,
+      activo: true,
     });
 
-    it('debe retornar el id desde sub del payload', () => {
+    it('debe retornar los datos del usuario autenticado', async () => {
+      authService.getProfile.mockResolvedValueOnce(profile(mockUser));
+
+      const result = await controller.getProfile(mockUser);
+
+      expect(result).toEqual(profile(mockUser));
+      expect(authService.getProfile).toHaveBeenCalledWith(mockUser.sub);
+    });
+
+    it('debe retornar el id desde sub del payload', async () => {
       const userWithTenant: JwtPayload = {
         ...mockUser,
         sub: 'tenant-user-uuid',
         tenantId: 'tenant-abc',
         rol: UserRole.ADMIN,
       };
+      authService.getProfile.mockResolvedValueOnce(profile(userWithTenant));
 
-      const result = controller.getProfile(userWithTenant);
+      const result = await controller.getProfile(userWithTenant);
 
+      expect(authService.getProfile).toHaveBeenCalledWith('tenant-user-uuid');
       expect(result.id).toBe('tenant-user-uuid');
       expect(result.tenantId).toBe('tenant-abc');
       expect(result.rol).toBe(UserRole.ADMIN);

@@ -279,7 +279,9 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     app = appInstance;
     sriService = moduleFixture.get(SriService);
 
-    sriService.generarXmlPreview.mockReturnValue('<factura>preview</factura>');
+    sriService.generarXmlPreview.mockResolvedValue(
+      '<factura>preview</factura>',
+    );
 
     const res = await request(app.getHttpServer())
       .post('/sri/preview/factura')
