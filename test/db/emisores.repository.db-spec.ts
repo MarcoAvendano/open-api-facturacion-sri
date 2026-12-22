@@ -240,10 +240,12 @@ describe('EmisoresRepository', () => {
     await conCertificado(id(1));
     const before = await filas();
 
-    expect(await repository.clearCertificadoByNombre('otro.p12')).toEqual([]);
-    expect(await repository.clearCertificadoByNombre('firma.p12')).toEqual([
-      { id: id(1), ruc: rucA },
-    ]);
+    expect(
+      await repository.clearCertificadoByNombre('otro.p12', 'todos'),
+    ).toEqual([]);
+    expect(
+      await repository.clearCertificadoByNombre('firma.p12', 'todos'),
+    ).toEqual([{ id: id(1), ruc: rucA, tenant_id: tenantA }]);
     const after = await filas();
 
     expect(after[0]).toEqual({
@@ -260,32 +262,117 @@ describe('EmisoresRepository', () => {
     expect(after.slice(1)).toEqual(before.slice(1));
   });
 
-  it('busca por nombre de certificado solo lo que cada uso necesita', async () => {
+  it('limpia por nombre solo los emisores del tenant indicado', async () => {
+    await conCertificado(id(1));
     await conCertificado(id(2));
+    const before = await filas();
 
-    expect(await repository.findResumenByCertificado('firma.p12')).toEqual({
+    expect(
+      await repository.clearCertificadoByNombre('firma.p12', {
+        tenantId: null,
+      }),
+    ).toEqual([]);
+    expect(await filas()).toEqual(before);
+    expect(
+      await repository.clearCertificadoByNombre('firma.p12', {
+        tenantId: tenantA,
+      }),
+    ).toEqual([{ id: id(1), ruc: rucA, tenant_id: tenantA }]);
+    const after = await filas();
+
+    expect(after[0].certificado_nombre).toBeNull();
+    expect(after.slice(1)).toEqual(before.slice(1));
+  });
+
+  it('busca por nombre de certificado dentro del alcance pedido', async () => {
+    await conCertificado(id(2));
+    const resumen = {
       ruc: rucB,
       razon_social: 'Dos',
       certificado_valido_hasta: venceEl,
       certificado_sujeto: 'CN=X',
-    });
-    expect(await repository.findTenantByCertificado('firma.p12')).toEqual({
-      tenant_id: tenantB,
-    });
+    };
+    const referenciado = (
+      nombre: string,
+      alcance: Parameters<EmisoresRepository['isCertificadoReferenciado']>[1],
+    ) => repository.isCertificadoReferenciado(nombre, alcance);
+
     expect(
-      await repository.findResumenByCertificado('otro.p12'),
-    ).toBeUndefined();
+      await repository.findResumenByCertificado('firma.p12', 'todos'),
+    ).toEqual(resumen);
     expect(
-      await repository.findTenantByCertificado('otro.p12'),
+      await repository.findResumenByCertificado('firma.p12', {
+        tenantId: tenantB,
+      }),
+    ).toEqual(resumen);
+    expect(
+      await repository.findResumenByCertificado('firma.p12', {
+        tenantId: tenantA,
+      }),
     ).toBeUndefined();
+    expect(await referenciado('firma.p12', 'todos')).toBe(true);
+    expect(await referenciado('firma.p12', { tenantId: tenantB })).toBe(true);
+    expect(await referenciado('firma.p12', { tenantId: tenantA })).toBe(false);
+    expect(await referenciado('firma.p12', { tenantId: null })).toBe(false);
+    expect(await referenciado('otro.p12', 'todos')).toBe(false);
+  });
+
+  it('lista los nombres de certificado de un tenant, en cualquier estado', async () => {
+    await conCertificado(id(1));
+    await db.query(
+      `UPDATE emisores SET certificado_nombre = 'viejo.p12' WHERE id = '${id(3)}'`,
+    );
+
+    expect(
+      (await repository.findCertificadoNombresByTenant(tenantA)).sort(),
+    ).toEqual(['firma.p12', 'viejo.p12']);
+    expect(await repository.findCertificadoNombresByTenant(tenantB)).toEqual(
+      [],
+    );
+  });
+
+  it('con el mismo RUC en dos tenants entrega y vincula solo la fila propia', async () => {
+    await db.query(`UPDATE emisores SET ruc = '${rucA}' WHERE id = '${id(2)}'`);
+    const before = await filas();
+
+    expect((await repository.findByRucAndTenant(rucA, tenantA))!.id).toBe(
+      id(1),
+    );
+    expect(await repository.findByRucAndTenant(rucA, id(9))).toBeUndefined();
+
+    await repository.linkCertificado(id(1), {
+      certificado_nombre: 'firma.p12',
+      certificado_password_encrypted: 'iv:cifrado',
+      certificado_valido_hasta: venceEl,
+      certificado_sujeto: 'CN=X',
+      certificado_p12: p12,
+    });
+    const after = await filas();
+
+    expect(await repository.findCertificadoNombres({ id: id(1) })).toEqual([
+      'firma.p12',
+    ]);
+    expect(await repository.findCertificadoNombres({ id: id(9) })).toEqual([]);
+    const delRuc = [before[1].certificado_nombre, 'firma.p12'].filter(Boolean);
+    expect(
+      (await repository.findCertificadoNombres({ ruc: rucA })).sort(),
+    ).toEqual(delRuc.sort());
+
+    expect(after[0]).toEqual({
+      ...before[0],
+      certificado_nombre: 'firma.p12',
+      certificado_password_encrypted: 'iv:cifrado',
+      certificado_valido_hasta: venceEl,
+      certificado_sujeto: 'CN=X',
+      certificado_p12: p12,
+      certificado_updated_at: unaFecha,
+    });
+    expect(after.slice(1)).toEqual(before.slice(1));
   });
 
   it('vincula un certificado por RUC sin tocar updated_at ni el texto plano', async () => {
     await db.query(`UPDATE emisores SET certificado_password = 'plano'`);
     const before = await filas();
-
-    expect(await repository.findIdByRuc(rucA)).toEqual({ id: id(1) });
-    expect(await repository.findIdByRuc('9999999999999')).toBeUndefined();
 
     await repository.linkCertificadoByRuc(rucA, {
       certificado_nombre: 'firma.p12',
@@ -336,6 +423,7 @@ describe('EmisoresRepository', () => {
     expect(await repository.findCertificadoActivoByRuc(rucA)).toEqual({
       certificado_nombre: 'firma.p12',
       certificado_password_encrypted: 'iv:cifrado',
+      certificado_updated_at: unaFecha,
     });
     expect(
       await repository.findCertificadoActivoByRuc(rucInactivo),

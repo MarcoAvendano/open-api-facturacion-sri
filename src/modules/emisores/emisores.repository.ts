@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -51,6 +51,24 @@ const sinCertificado = {
 const fechaDeCertificado = (fecha: Date | null) => sql<Date>`${fecha}`;
 
 type PageFilters = { limit: number; estado: string; cursor?: string };
+
+/** Filas sobre las que se actúa: todas, o solo las de un tenant. */
+export type AlcanceEmisores = 'todos' | { tenantId: string | null };
+
+/** `tenantId: null` no coincide con ninguna fila. */
+const delAlcance = (alcance: AlcanceEmisores) =>
+  alcance === 'todos'
+    ? undefined
+    : eq(emisores.tenant_id, sql`${alcance.tenantId}`);
+
+type CertificadoVinculado = Pick<
+  EmisoresSelect,
+  | 'certificado_nombre'
+  | 'certificado_password_encrypted'
+  | 'certificado_valido_hasta'
+  | 'certificado_sujeto'
+  | 'certificado_p12'
+>;
 
 @Injectable()
 export class EmisoresRepository {
@@ -111,13 +129,14 @@ export class EmisoresRepository {
     return rows[0];
   }
 
-  async findIdByRuc(
+  /** La fila del tenant, cuando el RUC se repite en varios. */
+  async findByRucAndTenant(
     ruc: string,
-  ): Promise<Pick<EmisoresSelect, 'id'> | undefined> {
-    const rows = await this.db.orm
-      .select({ id: emisores.id })
-      .from(emisores)
-      .where(eq(emisores.ruc, ruc));
+    tenantId: string,
+  ): Promise<EmisorPublico | undefined> {
+    const rows = await this.selectPublico().where(
+      and(eq(emisores.ruc, ruc), eq(emisores.tenant_id, tenantId)),
+    );
     return rows[0];
   }
 
@@ -168,7 +187,8 @@ export class EmisoresRepository {
 
   async clearCertificadoByNombre(
     nombre: string,
-  ): Promise<Pick<EmisoresSelect, 'id' | 'ruc'>[]> {
+    alcance: AlcanceEmisores,
+  ): Promise<Pick<EmisoresSelect, 'id' | 'ruc' | 'tenant_id'>[]> {
     return this.db.orm
       .update(emisores)
       .set({
@@ -176,12 +196,17 @@ export class EmisoresRepository {
         certificado_nombre: null,
         updated_at: sql`now()`,
       })
-      .where(eq(emisores.certificado_nombre, nombre))
-      .returning({ id: emisores.id, ruc: emisores.ruc });
+      .where(and(eq(emisores.certificado_nombre, nombre), delAlcance(alcance)))
+      .returning({
+        id: emisores.id,
+        ruc: emisores.ruc,
+        tenant_id: emisores.tenant_id,
+      });
   }
 
   async findResumenByCertificado(
     nombre: string,
+    alcance: AlcanceEmisores,
   ): Promise<
     | Pick<
         EmisoresSelect,
@@ -200,33 +225,73 @@ export class EmisoresRepository {
         certificado_sujeto: emisores.certificado_sujeto,
       })
       .from(emisores)
-      .where(eq(emisores.certificado_nombre, nombre))
+      .where(and(eq(emisores.certificado_nombre, nombre), delAlcance(alcance)))
       .limit(1);
     return rows[0];
   }
 
-  async findTenantByCertificado(
+  async isCertificadoReferenciado(
     nombre: string,
-  ): Promise<Pick<EmisoresSelect, 'tenant_id'> | undefined> {
+    alcance: AlcanceEmisores,
+  ): Promise<boolean> {
     const rows = await this.db.orm
-      .select({ tenant_id: emisores.tenant_id })
+      .select({ id: emisores.id })
       .from(emisores)
-      .where(eq(emisores.certificado_nombre, nombre))
+      .where(and(eq(emisores.certificado_nombre, nombre), delAlcance(alcance)))
       .limit(1);
-    return rows[0];
+    return rows.length > 0;
   }
 
-  /** Vincula por RUC el certificado guardado en disco y en la base. */
+  async findCertificadoNombresByTenant(tenantId: string): Promise<string[]> {
+    const rows = await this.db.orm
+      .select({ nombre: emisores.certificado_nombre })
+      .from(emisores)
+      .where(
+        and(
+          eq(emisores.tenant_id, tenantId),
+          isNotNull(emisores.certificado_nombre),
+        ),
+      );
+    return rows.map((row) => row.nombre!);
+  }
+
+  /** Certificados que hoy usan el emisor indicado o los emisores de un RUC. */
+  async findCertificadoNombres(
+    filtro: { id: string } | { ruc: string },
+  ): Promise<string[]> {
+    const rows = await this.db.orm
+      .select({ nombre: emisores.certificado_nombre })
+      .from(emisores)
+      .where(
+        and(
+          'id' in filtro
+            ? eq(emisores.id, filtro.id)
+            : eq(emisores.ruc, filtro.ruc),
+          isNotNull(emisores.certificado_nombre),
+        ),
+      );
+    return rows.map((row) => row.nombre!);
+  }
+
+  /** Vincula al emisor indicado el certificado guardado en disco y en la base. */
+  async linkCertificado(
+    id: string,
+    certificado: CertificadoVinculado,
+  ): Promise<void> {
+    await this.vincular(eq(emisores.id, id), certificado);
+  }
+
+  /** Vincula el certificado a todos los emisores del RUC, de cualquier tenant. */
   async linkCertificadoByRuc(
     ruc: string,
-    certificado: Pick<
-      EmisoresSelect,
-      | 'certificado_nombre'
-      | 'certificado_password_encrypted'
-      | 'certificado_valido_hasta'
-      | 'certificado_sujeto'
-      | 'certificado_p12'
-    >,
+    certificado: CertificadoVinculado,
+  ): Promise<void> {
+    await this.vincular(eq(emisores.ruc, ruc), certificado);
+  }
+
+  private async vincular(
+    filtro: SQL,
+    certificado: CertificadoVinculado,
   ): Promise<void> {
     await this.db.orm
       .update(emisores)
@@ -237,7 +302,7 @@ export class EmisoresRepository {
         ),
         certificado_updated_at: sql`now()`,
       })
-      .where(eq(emisores.ruc, ruc));
+      .where(filtro);
   }
 
   async findCertificadoActivoByRuc(
@@ -245,7 +310,9 @@ export class EmisoresRepository {
   ): Promise<
     | Pick<
         EmisoresSelect,
-        'certificado_nombre' | 'certificado_password_encrypted'
+        | 'certificado_nombre'
+        | 'certificado_password_encrypted'
+        | 'certificado_updated_at'
       >
     | undefined
   > {
@@ -253,6 +320,7 @@ export class EmisoresRepository {
       .select({
         certificado_nombre: emisores.certificado_nombre,
         certificado_password_encrypted: emisores.certificado_password_encrypted,
+        certificado_updated_at: emisores.certificado_updated_at,
       })
       .from(emisores)
       .where(and(eq(emisores.ruc, ruc), eq(emisores.estado, 'ACTIVO')));

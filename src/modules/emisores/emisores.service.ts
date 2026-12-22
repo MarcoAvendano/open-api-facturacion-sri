@@ -178,12 +178,22 @@ export class EmisoresService {
   /**
    * Valida que un RUC pertenece a un emisor del tenant del usuario.
    * SUPERADMIN tiene acceso a todos. Lanza ForbiddenException si no tiene acceso.
-   * Retorna el emisor validado.
+   * Retorna el emisor validado: si el RUC está en varios tenants, el propio.
    */
   async validateRucAccess(
     ruc: string,
     user: JwtPayload,
   ): Promise<EmisorResponseDto> {
+    if (user.rol !== UserRole.SUPERADMIN && user.tenantId) {
+      const propio = await this.repository.findByRucAndTenant(
+        ruc,
+        user.tenantId,
+      );
+      if (propio) {
+        return this.mapToResponse(propio);
+      }
+    }
+
     const emisor = await this.findByRuc(ruc);
 
     if (!emisor) {

@@ -8,13 +8,14 @@ import {
   Body,
   UseInterceptors,
   UploadedFile,
+  HttpException,
   BadRequestException,
   NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { unlinkSync, existsSync, readFileSync } from 'fs';
+import { readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -34,9 +35,14 @@ import {
 } from './dto/certificate.dto';
 import {
   STORAGE_PATHS,
-  sanitizeFilename,
+  generateCertificateFilename,
 } from '../../common/utils/storage-paths';
-import { EmisoresRepository } from '../emisores/emisores.repository';
+import {
+  EmisoresRepository,
+  type AlcanceEmisores,
+} from '../emisores/emisores.repository';
+import type { EmisorResponseDto } from '../emisores/dto';
+import { RemoveUploadOnErrorInterceptor } from './remove-upload-on-error.interceptor';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { XmlSignerService } from '../sri/services/xml-signer.service';
 import { EmisoresService } from '../emisores/emisores.service';
@@ -58,6 +64,34 @@ export class CertificateController {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
+  private alcance(user: JwtPayload): AlcanceEmisores {
+    return user.rol === UserRole.SUPERADMIN
+      ? 'todos'
+      : { tenantId: user.tenantId };
+  }
+
+  /**
+   * Para quien no es SUPERADMIN, un archivo existe solo si un emisor de su
+   * tenant lo tiene como certificado. Sin tenant no posee ninguno.
+   */
+  private async assertOwnership(
+    fileName: string,
+    user: JwtPayload,
+  ): Promise<void> {
+    const alcance = this.alcance(user);
+    if (alcance === 'todos') return;
+
+    const propio =
+      alcance.tenantId &&
+      (await this.emisoresRepository.isCertificadoReferenciado(
+        fileName,
+        alcance,
+      ));
+    if (!propio) {
+      throw new NotFoundException(`El certificado ${fileName} no existe`);
+    }
+  }
+
   /**
    * GET /certificates/list-certs
    * List available certificates
@@ -72,6 +106,7 @@ export class CertificateController {
   })
   @ApiResponse({ status: 200, description: 'Lista de certificados' })
   async listCertificates(
+    @CurrentUser() user: JwtPayload,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -79,13 +114,26 @@ export class CertificateController {
     if (page) options.page = parseInt(page);
     if (limit) options.limit = parseInt(limit);
 
-    const result = this.certificateService.listCertificates(options);
+    const alcance = this.alcance(user);
+    let propios: Set<string> | undefined;
+    if (alcance !== 'todos') {
+      propios = new Set(
+        alcance.tenantId
+          ? await this.emisoresRepository.findCertificadoNombresByTenant(
+              alcance.tenantId,
+            )
+          : [],
+      );
+    }
+
+    const result = this.certificateService.listCertificates(options, propios);
 
     // Enriquecer con info de emisor vinculado desde la BD
     const certsWithEmisor = await Promise.all(
       result.certificates.map(async (cert) => {
         const emisor = await this.emisoresRepository.findResumenByCertificado(
           cert.name,
+          alcance,
         );
         return {
           ...cert,
@@ -130,20 +178,25 @@ export class CertificateController {
       throw new NotFoundException(`El certificado ${fileName} no existe`);
     }
 
-    if (user.rol !== UserRole.SUPERADMIN) {
-      const owner =
-        await this.emisoresRepository.findTenantByCertificado(fileName);
-      if (!owner || !owner.tenant_id || owner.tenant_id !== user.tenantId) {
-        throw new NotFoundException(`El certificado ${fileName} no existe`);
-      }
+    await this.assertOwnership(fileName, user);
+
+    // Limpiar datos del certificado en los emisores del usuario
+    const cleared = await this.emisoresRepository.clearCertificadoByNombre(
+      fileName,
+      this.alcance(user),
+    );
+    const limpiados = cleared.map(({ id, ruc }) => ({ id, ruc }));
+
+    // Eliminar archivo físico solo si ningún emisor lo usa
+    const enUso = await this.emisoresRepository.isCertificadoReferenciado(
+      fileName,
+      'todos',
+    );
+    if (!enUso) {
+      this.certificateService.deleteCertificate(fileName);
     }
 
-    // Limpiar datos del certificado en la tabla emisores
-    const limpiados =
-      await this.emisoresRepository.clearCertificadoByNombre(fileName);
-
-    // Eliminar archivo físico
-    this.certificateService.deleteCertificate(fileName);
+    const tenants = new Set(cleared.map((emisor) => emisor.tenant_id));
 
     const emisoresLimpiados = limpiados.length;
     this.logger.log(
@@ -153,6 +206,7 @@ export class CertificateController {
     this.eventEmitter.emit('certificado.eliminado', {
       fileName,
       emisoresActualizados: emisoresLimpiados,
+      tenantId: tenants.size === 1 ? [...tenants][0] : null,
     });
 
     return {
@@ -190,7 +244,7 @@ export class CertificateController {
           cb(null, STORAGE_PATHS.certs);
         },
         filename: (req, file, cb) => {
-          cb(null, sanitizeFilename(file.originalname));
+          cb(null, generateCertificateFilename(file.originalname));
         },
       }),
       fileFilter: (req, file, cb) => {
@@ -207,6 +261,7 @@ export class CertificateController {
         fileSize: 5 * 1024 * 1024, // 5MB
       },
     }),
+    RemoveUploadOnErrorInterceptor,
   )
   async uploadCertificate(
     @UploadedFile() file: Express.Multer.File,
@@ -219,31 +274,21 @@ export class CertificateController {
 
     const { password, ruc } = body;
 
+    // Ante cualquier error, RemoveUploadOnErrorInterceptor borra el archivo
     if (!password) {
-      // Delete uploaded file if no password
-      const filePath = join(STORAGE_PATHS.certs, file.filename);
-      if (existsSync(filePath)) {
-        unlinkSync(filePath);
-      }
-
       throw new BadRequestException(
         'Se requiere la contraseña del certificado para validar su vigencia',
       );
     }
 
     if (!ruc) {
-      const filePath = join(STORAGE_PATHS.certs, file.filename);
-      if (existsSync(filePath)) {
-        unlinkSync(filePath);
-      }
-
       throw new BadRequestException(
         'El RUC del emisor es obligatorio para vincular el certificado',
       );
     }
 
     // Validar acceso tenant antes de procesar
-    await this.emisoresService.validateRucAccess(ruc, user);
+    const emisor = await this.emisoresService.validateRucAccess(ruc, user);
 
     try {
       // Validate certificate expiry
@@ -253,9 +298,6 @@ export class CertificateController {
       );
 
       if (!validation.isValid) {
-        // Delete file if certificate is not valid
-        this.certificateService.deleteCertificate(file.filename);
-
         throw new BadRequestException({
           message: `Certificado no válido: ${validation.reason}`,
           validationDetails: {
@@ -292,7 +334,7 @@ export class CertificateController {
         fileName: file.filename,
         size: file.size,
         subject: validation.subject?.commonName || '',
-        tenantId: user.tenantId,
+        tenantId: emisor.tenantId ?? null,
       });
 
       // Bind certificate to emisor (mandatory)
@@ -300,7 +342,8 @@ export class CertificateController {
       const p12Buffer = readFileSync(filePath);
 
       const bindingResult = await this.bindCertificateToEmisor(
-        ruc,
+        emisor,
+        user,
         file.filename,
         password,
         validation.expiryDate,
@@ -317,6 +360,8 @@ export class CertificateController {
           `Certificado ${file.filename} vinculado al emisor RUC: ${ruc}`,
         );
       } else {
+        // Sin vincular nadie puede usar el archivo: no se conserva
+        rmSync(filePath, { force: true });
         response.data.emisorBindingWarning = bindingResult.message;
         this.logger.warn(
           `No se pudo vincular certificado: ${bindingResult.message}`,
@@ -325,14 +370,7 @@ export class CertificateController {
 
       return response;
     } catch (error) {
-      // If validation error, delete the file
-      try {
-        this.certificateService.deleteCertificate(file.filename);
-      } catch {
-        // Ignore deletion error
-      }
-
-      if (error instanceof BadRequestException) {
+      if (error instanceof HttpException) {
         throw error;
       }
 
@@ -357,35 +395,62 @@ export class CertificateController {
   }
 
   /**
+   * Borra los archivos que ya nadie referencia, para no dejar claves privadas
+   * huérfanas. Un fallo no deshace el vínculo: solo se registra.
+   */
+  private async removeReplaced(fileNames: string[]): Promise<void> {
+    for (const fileName of new Set(fileNames)) {
+      try {
+        const enUso = await this.emisoresRepository.isCertificadoReferenciado(
+          fileName,
+          'todos',
+        );
+        if (!enUso) this.certificateService.deleteCertificate(fileName);
+      } catch (error) {
+        this.logger.warn(
+          `No se pudo borrar el certificado reemplazado ${fileName}: ${(error as Error).message}`,
+        );
+      }
+    }
+  }
+
+  /**
    * Bind certificate to emisor in database
    */
   private async bindCertificateToEmisor(
-    ruc: string,
+    emisor: EmisorResponseDto,
+    user: JwtPayload,
     fileName: string,
     password: string,
     expiryDate: Date,
     subject: string,
     p12Buffer: Buffer,
   ): Promise<{ success: boolean; message: string }> {
+    const { ruc } = emisor;
+
     try {
-      // Check if emisor exists
-      const emisor = await this.emisoresRepository.findIdByRuc(ruc);
-
-      if (!emisor) {
-        return { success: false, message: `No existe emisor con RUC ${ruc}` };
-      }
-
       // Encrypt password
       const encryptedPassword = await this.encryptPassword(password);
 
       // Update emisor with certificate info including the binary P12
-      await this.emisoresRepository.linkCertificadoByRuc(ruc, {
+      const certificado = {
         certificado_nombre: fileName,
         certificado_password_encrypted: encryptedPassword,
         certificado_valido_hasta: expiryDate,
         certificado_sujeto: subject,
         certificado_p12: p12Buffer,
-      });
+      };
+      // SUPERADMIN: el RUC identifica al titular, se vinculan todos sus emisores
+      const porRuc = user.rol === UserRole.SUPERADMIN;
+      const anteriores = await this.emisoresRepository.findCertificadoNombres(
+        porRuc ? { ruc } : { id: emisor.id },
+      );
+      if (porRuc) {
+        await this.emisoresRepository.linkCertificadoByRuc(ruc, certificado);
+      } else {
+        await this.emisoresRepository.linkCertificado(emisor.id, certificado);
+      }
+      await this.removeReplaced(anteriores);
 
       // FIX P4: Invalidar caché del certificado en XmlSignerService
       // para forzar la carga del nuevo P12 en la próxima firma
@@ -409,12 +474,18 @@ export class CertificateController {
   @ApiOperation({ summary: 'Obtener información de un certificado' })
   @ApiParam({ name: 'fileName', description: 'Nombre del archivo .p12' })
   @ApiResponse({ status: 200, description: 'Información del certificado' })
-  getCertificateInfo(@Param('fileName') fileName: string) {
+  @ApiResponse({ status: 404, description: 'Certificado no encontrado' })
+  async getCertificateInfo(
+    @Param('fileName') fileName: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
     if (!fileName || !fileName.toLowerCase().endsWith('.p12')) {
       throw new BadRequestException(
         'Nombre de archivo inválido. Debe tener extensión .p12',
       );
     }
+
+    await this.assertOwnership(fileName, user);
 
     const certInfo = this.certificateService.getCertificateInfo(fileName);
 
@@ -432,9 +503,11 @@ export class CertificateController {
   @ApiOperation({ summary: 'Validar certificado existente' })
   @ApiParam({ name: 'fileName', description: 'Nombre del archivo .p12' })
   @ApiResponse({ status: 200, description: 'Resultado de validación' })
-  validateCertificate(
+  @ApiResponse({ status: 404, description: 'Certificado no encontrado' })
+  async validateCertificate(
     @Param('fileName') fileName: string,
     @Body() body: ValidateCertificateDto,
+    @CurrentUser() user: JwtPayload,
   ) {
     if (!fileName || !fileName.toLowerCase().endsWith('.p12')) {
       throw new BadRequestException(
@@ -449,6 +522,8 @@ export class CertificateController {
         'Se requiere la contraseña del certificado',
       );
     }
+
+    await this.assertOwnership(fileName, user);
 
     let validation;
     try {

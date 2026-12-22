@@ -96,6 +96,7 @@ describe('EmisoresService', () => {
             findActivosByTenant: jest.fn(),
             findById: jest.fn(),
             findByRuc: jest.fn(),
+            findByRucAndTenant: jest.fn(),
             create: jest.fn(),
             update: jest.fn(),
             saveCertificado: jest.fn(),
@@ -382,6 +383,27 @@ describe('EmisoresService', () => {
       await expect(
         service.validateRucAccess('1712345678001', otherTenantUser),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe retornar la fila propia si el RUC está en varios tenants', async () => {
+      // La primera fila del RUC es de otro tenant.
+      repository.findByRuc.mockResolvedValueOnce(mockEmisorRow);
+      repository.findByRucAndTenant.mockResolvedValueOnce({
+        ...mockEmisorRow,
+        id: 'emisor-uuid-2',
+        tenant_id: 'tenant-uuid-2',
+      });
+
+      const result = await service.validateRucAccess(
+        '1712345678001',
+        otherTenantUser,
+      );
+
+      expect(result.id).toBe('emisor-uuid-2');
+      expect(repository.findByRucAndTenant).toHaveBeenCalledWith(
+        '1712345678001',
+        'tenant-uuid-2',
+      );
     });
 
     it('debe lanzar NotFoundException si el RUC no existe', async () => {

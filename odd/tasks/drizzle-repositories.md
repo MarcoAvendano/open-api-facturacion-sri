@@ -19,7 +19,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S13: Realtime (SSE). `comprobante.*` and `certificado.*` events reach only connections of the owning tenant plus SUPERADMIN; with an unknown owner, only SUPERADMIN. `plantilla.*` events still reach everyone, since templates are shared. The data sent does not change.
 - S14: Certificate ownership. For a non-SUPERADMIN user, a certificate file belongs to the tenant when an emisor of that tenant has it as `certificado_nombre`. `list-certs` returns only the tenant's files (totals and pagination included); `cert-info`, `validate-cert` and `delete-cert` answer 404 for any other file, with the same message as a missing file. A user without a tenant owns nothing. SUPERADMIN keeps full access.
 - S15: Deleting clears only the emisores of the user's tenant (all of them for SUPERADMIN), and removes the file only when no emisor still references it. Linking updates only the emisor that was authorized, by id, not by RUC. For SUPERADMIN with several emisores sharing the RUC, the RUC identifies the certificate holder, so all are linked.
-- S16: Uploading stores the file under a unique, unpredictable name that keeps the sanitized original as suffix and fits `certificado_nombre` (255), so it never replaces an existing file. If anything fails before linking (missing password or RUC, no access, invalid certificate), the new file is removed, no other file is touched, and the error keeps its own status (403 and 404 are not turned into 400).
+- S16: Uploading stores the file under a unique, unpredictable name that keeps the sanitized original as suffix and fits `certificado_nombre` (255), so it never replaces an existing file. If anything fails before linking (missing password or RUC, no access, invalid certificate), the new file is removed, no other file is touched, and the error keeps its own status (403 and 404 are not turned into 400). After a successful link, the previous file is removed if no emisor references it, so replaced private keys are not left behind; a failure there is only logged.
 - S17: A deleted, replaced or relinked certificate stops signing at once, in every process: the signer reads the emisor's current certificate reference on each signature and uses its in-memory key only if that reference is unchanged.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
@@ -32,8 +32,8 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T4 `tenants` and `catalogos` (admin and validator).
 - [x] T5 `webhooks` and `audit`.
 - [x] T6 `emisores`, `certificate`, `xml-signer`.
-- [ ] T6b (S11-S13) Fix: tenant isolation of webhook and realtime events. Worker.
-- [ ] T6c (S14-S17) Fix: certificate ownership, storage and signer cache. Worker.
+- [x] T6b (S11-S13) Fix: tenant isolation of webhook and realtime events. Worker.
+- [x] T6c (S14-S17) Fix: certificate ownership, storage and signer cache. Worker.
 - [ ] T7 (S6) `puntos-emision`.
 - [ ] T8 (S5) `sri` reads.
 - [ ] T9 (S6) `sri` writes and loose SQL in its services.
@@ -64,3 +64,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L21 Independent verification of T6: met, 192 more calls with 0 differences; its two tenant isolation tests were added (`test:db` 60/60). L19 (a) is reachable by any authenticated user: creating a webhook without `emisorId` is enough.
 - L22 (user): "corrige las fallas antes de continuar con T7". While exploring it: no comprobante event carries a tenant, so realtime (SSE) sends them to every connected user of every tenant; uploads are written under their original name before the access check, so they can overwrite or delete another tenant's certificate; `cert-info` and `validate-cert` have no ownership check. User decisions: webhooks without a tenant keep receiving everything but only SUPERADMIN can create them; fix realtime too; extend the certificate fix to upload, `cert-info` and `validate-cert` (the returned `fileName` changes).
 - L23 `EmisoresService.create` already rejects a RUC that exists in any tenant, so duplicates can only come from outside the app.
+- L24 T6b (`01eb8ae`) and T6c. Added after reviewing T6c: with unique names, replacing a certificate would have left the old private key on disk (end of S16).
+- L25 Found while fixing, not changed and pending a user decision: (a) `POST` and `GET /sri/anulaciones/:id` have no access check, so any authenticated user with the id can accept a cancellation; (b) generated PDFs are served as static files without authentication; (c) a non-SUPERADMIN without a tenant can create an emisor in any tenant through `dto.tenantId`; (d) an emisor without a tenant is accessible to users of every tenant; (e) the signer finds the certificate by RUC only, which matters only if a RUC is duplicated outside the app. Webhooks already stored without a tenant stay global: check who created them.
