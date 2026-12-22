@@ -129,7 +129,7 @@ describe('RedisCacheModule', () => {
     expect(await cache.get('clave')).toBeUndefined();
   });
 
-  it('avisa una vez por caída, no en cada reconexión', async () => {
+  it('avisa la caída una vez, no en cada reconexión', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     await instancia();
     const [cliente] = mockRedis.clientes;
@@ -138,6 +138,21 @@ describe('RedisCacheModule', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     cliente.emitir('ready');
     cliente.emitir('error', new Error('ECONNREFUSED'));
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('avisa si Redis rechaza comandos, a lo sumo una vez por minuto', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const cache = await instancia();
+    mockRedis.caido = true;
+    await cache.get('a');
+    await cache.set('a', 1);
+    expect(warn.mock.calls).toEqual([
+      ['Caché Redis no disponible, se sigue sin caché: Redis caído'],
+    ]);
+    now.mockReturnValue(1_060_000);
+    await cache.get('a');
     expect(warn).toHaveBeenCalledTimes(2);
   });
 

@@ -10,7 +10,7 @@ import Redis, { type RedisOptions } from 'ioredis';
 export class RedisCacheStore {
   private readonly logger = new Logger(RedisCacheStore.name);
   private readonly client: Redis;
-  private caido = false;
+  private ultimoAviso = -Infinity;
 
   constructor(options: RedisOptions) {
     this.client = new Redis({
@@ -20,16 +20,9 @@ export class RedisCacheStore {
       maxRetriesPerRequest: 0,
       commandTimeout: 1000,
     });
-    // ioredis emite un error por cada reconexión: se avisa uno por caída
-    this.client.on('error', (error: Error) => {
-      if (this.caido) return;
-      this.caido = true;
-      this.logger.warn(
-        `Caché Redis no disponible, se sigue sin caché: ${error.message}`,
-      );
-    });
+    this.client.on('error', (error: Error) => this.avisar(error));
     this.client.on('ready', () => {
-      this.caido = false;
+      this.ultimoAviso = -Infinity;
     });
   }
 
@@ -65,8 +58,17 @@ export class RedisCacheStore {
     try {
       return await accion();
     } catch (error) {
-      this.logger.debug(`Caché omitida: ${(error as Error).message}`);
+      this.avisar(error as Error);
       return undefined;
     }
+  }
+
+  /** Falla cada comando y cada reconexión: se avisa una vez por minuto. */
+  private avisar(error: Error): void {
+    if (Date.now() - this.ultimoAviso < 60_000) return;
+    this.ultimoAviso = Date.now();
+    this.logger.warn(
+      `Caché Redis no disponible, se sigue sin caché: ${error.message}`,
+    );
   }
 }
