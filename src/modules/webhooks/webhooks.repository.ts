@@ -10,7 +10,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
-import { pgInput } from '../../database/column-types';
+import { pgRowCount } from '../../database/column-types';
 import {
   webhook_configs,
   webhook_logs,
@@ -136,20 +136,17 @@ export class WebhooksRepository {
     offset: number,
   ): Promise<WebhookLog[]> {
     const { config_id: _, ...columns } = getTableColumns(webhook_logs);
-    return (
-      this.db.orm
-        .select({
-          ...columns,
-          // Sin el decoder de Drizzle, que volvería a parsear un JSON de texto.
-          payload: sql<unknown>`${webhook_logs.payload}`,
-        })
-        .from(webhook_logs)
-        .where(eq(webhook_logs.config_id, configId))
-        .orderBy(desc(webhook_logs.created_at))
-        // Drizzle omite un LIMIT negativo; así PostgreSQL lo sigue rechazando.
-        .limit(pgInput<number>(limit) as unknown as number)
-        .offset(pgInput<number>(offset) as unknown as number)
-    );
+    return this.db.orm
+      .select({
+        ...columns,
+        // Sin el decoder de Drizzle, que volvería a parsear un JSON de texto.
+        payload: sql<unknown>`${webhook_logs.payload}`,
+      })
+      .from(webhook_logs)
+      .where(eq(webhook_logs.config_id, configId))
+      .orderBy(desc(webhook_logs.created_at))
+      .limit(pgRowCount(limit))
+      .offset(pgRowCount(offset));
   }
 
   async insertLog(data: WebhookLogsInsert): Promise<void> {

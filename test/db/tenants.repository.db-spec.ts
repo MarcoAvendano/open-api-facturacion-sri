@@ -54,6 +54,12 @@ describe('TenantsRepository', () => {
     ).toEqual(['Dos']);
   });
 
+  it('rechaza un límite negativo en lugar de devolver todo', async () => {
+    await expect(repository.findMany({ limit: -1 })).rejects.toMatchObject({
+      code: '2201W',
+    });
+  });
+
   it('actualiza solo los campos indicados del tenant indicado', async () => {
     const before = await repository.findMany({ limit: 10 });
     await repository.update(id(1), { nombre: 'Nuevo', plan: undefined });

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, getTableColumns, gt, sql } from 'drizzle-orm';
+import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
   emisores,
@@ -46,7 +47,7 @@ export class TenantsRepository {
         ),
       )
       .orderBy(asc(tenants.id))
-      .limit(filters.limit);
+      .limit(pgRowCount(filters.limit));
   }
 
   async findById(id: string): Promise<TenantConEmisores | undefined> {

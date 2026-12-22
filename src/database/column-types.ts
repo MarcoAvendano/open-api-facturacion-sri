@@ -30,3 +30,10 @@ export const localDate = customType<{ data: Date; driverData: string }>({
  */
 export const pgInput = <Column>(value: string | number | null): SQL<Column> =>
   sql<Column>`${value}`;
+
+/**
+ * Para `.limit()` y `.offset()`. Drizzle omite en silencio un valor negativo y
+ * devolvería todas las filas; como parámetro, PostgreSQL lo rechaza.
+ */
+export const pgRowCount = (value: number): number =>
+  pgInput<number>(value) as unknown as number;

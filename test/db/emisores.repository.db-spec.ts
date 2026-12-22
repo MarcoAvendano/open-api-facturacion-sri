@@ -341,4 +341,16 @@ describe('EmisoresRepository', () => {
       await repository.findCertificadoActivoByRuc(rucInactivo),
     ).toBeUndefined();
   });
+
+  it('rechaza un límite negativo en lugar de devolver todo', async () => {
+    const filters = { limit: -1, estado: 'ACTIVO' };
+    const rejected = { code: '2201W' };
+    await expect(repository.findPage(filters)).rejects.toMatchObject(rejected);
+    await expect(
+      repository.findPageByTenant(
+        '00000000-0000-0000-0000-000000000001',
+        filters,
+      ),
+    ).rejects.toMatchObject(rejected);
+  });
 });

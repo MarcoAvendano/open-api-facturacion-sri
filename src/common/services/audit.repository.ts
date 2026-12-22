@@ -10,7 +10,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
-import { pgInput } from '../../database/column-types';
+import { pgInput, pgRowCount } from '../../database/column-types';
 import {
   auditoria,
   type AuditoriaInsert,
@@ -68,21 +68,18 @@ export class AuditRepository {
     limit: number,
     offset: number,
   ): Promise<AuditoriaSelect[]> {
-    return (
-      this.db.orm
-        .select({
-          ...getTableColumns(auditoria),
-          // Sin el decoder de Drizzle, que volvería a parsear un JSON de texto.
-          datos_anteriores: sql<unknown>`${auditoria.datos_anteriores}`,
-          datos_nuevos: sql<unknown>`${auditoria.datos_nuevos}`,
-          metadata: sql<unknown>`${auditoria.metadata}`,
-        })
-        .from(auditoria)
-        .where(this.where(filters))
-        .orderBy(desc(auditoria.created_at))
-        // Drizzle omite un LIMIT negativo; así PostgreSQL lo sigue rechazando.
-        .limit(pgInput<number>(limit) as unknown as number)
-        .offset(pgInput<number>(offset) as unknown as number)
-    );
+    return this.db.orm
+      .select({
+        ...getTableColumns(auditoria),
+        // Sin el decoder de Drizzle, que volvería a parsear un JSON de texto.
+        datos_anteriores: sql<unknown>`${auditoria.datos_anteriores}`,
+        datos_nuevos: sql<unknown>`${auditoria.datos_nuevos}`,
+        metadata: sql<unknown>`${auditoria.metadata}`,
+      })
+      .from(auditoria)
+      .where(this.where(filters))
+      .orderBy(desc(auditoria.created_at))
+      .limit(pgRowCount(limit))
+      .offset(pgRowCount(offset));
   }
 }

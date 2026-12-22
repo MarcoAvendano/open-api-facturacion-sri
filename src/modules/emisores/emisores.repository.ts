@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
   emisores,
@@ -74,7 +75,7 @@ export class EmisoresRepository {
         ),
       )
       .orderBy(asc(emisores.id))
-      .limit(filters.limit);
+      .limit(pgRowCount(filters.limit));
   }
 
   /** La condición de tenant es fija: sin tenant no devuelve nada. */
@@ -91,7 +92,7 @@ export class EmisoresRepository {
         ),
       )
       .orderBy(asc(emisores.id))
-      .limit(filters.limit);
+      .limit(pgRowCount(filters.limit));
   }
 
   async findActivosByTenant(tenantId: string): Promise<EmisorPublico[]> {
