@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../src/database';
 
-/** DatabaseService real conectado a la base temporal de la suite. */
+/** DatabaseService real conectado a la copia de la base de este archivo. */
 export async function connectTestDatabase(
   overrides: Record<string, unknown> = {},
 ): Promise<DatabaseService> {

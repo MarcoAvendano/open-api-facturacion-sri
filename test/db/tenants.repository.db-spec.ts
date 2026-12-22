@@ -11,6 +11,10 @@ describe('TenantsRepository', () => {
   beforeAll(async () => {
     db = await connectTestDatabase();
     repository = new TenantsRepository(db);
+  });
+
+  beforeEach(async () => {
+    await db.query('TRUNCATE tenants CASCADE');
     await db.query(
       `INSERT INTO tenants (id, nombre, plan, estado) VALUES
         ('${id(1)}', 'Uno', 'BASICO', 'ACTIVO'),
