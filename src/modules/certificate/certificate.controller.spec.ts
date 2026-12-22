@@ -28,6 +28,9 @@ import { EncryptionService } from '../../common/services/encryption.service';
 import { XmlSignerService } from '../sri/services/xml-signer.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 
+// El módulo mutable: un `import * as` no admite spyOn
+const fs = jest.requireActual<typeof import('fs')>('fs');
+
 const TENANT_A = 'tenant-a';
 const TENANT_B = 'tenant-b';
 
@@ -604,16 +607,31 @@ describe('CertificateController: propiedad de certificados', () => {
       await fails(who, fields, status);
     });
 
-    it('un fallo del disco responde 500 sin exponer la ruta del servidor', async () => {
-      process.env.CERTS_DIR = join(dir, EXISTING[0]);
-      const res = await upload('a', ok(RUC_A)).expect(500);
-      process.env.CERTS_DIR = dir;
+    it.each(['ENOSPC', 'EEXIST'])(
+      'un fallo %s al guardar responde 500 sin exponer la ruta del servidor',
+      async (code) => {
+        const write = jest
+          .spyOn(fs, 'writeFileSync')
+          .mockImplementationOnce((path) => {
+            throw Object.assign(
+              new Error(`${code}: open '${path as string}'`),
+              {
+                code,
+              },
+            );
+          });
+        const remove = jest.spyOn(fs, 'rmSync');
+        const body = await fails('a', ok(RUC_A), 500);
 
-      expect(JSON.stringify(res.body)).not.toContain(dir);
-      expect(validate).not.toHaveBeenCalled();
-      expect(files()).toEqual(EXISTING);
-      expectOriginalsIntact();
-    });
+        expect(body.message).toBe(
+          'No se pudo guardar el certificado. Intente nuevamente.',
+        );
+        // Si el archivo ya existía es de otro y no se borra
+        expect(remove).toHaveBeenCalledTimes(code === 'EEXIST' ? 0 : 1);
+        write.mockRestore();
+        remove.mockRestore();
+      },
+    );
 
     it('una subida cortada no deja nada en el disco', async () => {
       const boundary = 'XB';
