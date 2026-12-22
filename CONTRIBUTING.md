@@ -51,7 +51,7 @@ Hay varias formas de colaborar con el proyecto:
 ### Requisitos previos
 
 - **Node.js** 22 o superior
-- **npm** 10 o superior
+- **pnpm** 10 o superior
 - **Docker** y **Docker Compose** (para Redis y bases de datos)
 - **Git** 2.30+
 - Acceso a un servidor **Carbone** (para tests del módulo PDF)
@@ -68,7 +68,8 @@ cd api-facturacion-electronica-sri
 git remote add upstream https://minka.gob.ec/angelo_barzola/api-facturacion-electronica-sri.git
 
 # 3. Instala las dependencias
-npm install
+corepack enable
+pnpm install
 
 # 4. Copia el archivo de entorno y configura tus valores
 cp .env.example .env.development
@@ -78,7 +79,7 @@ cp .env.example .env.development
 docker run -d --name open-api-redis -p 6379:6379 redis:7-alpine
 
 # 6. Inicia la aplicación en modo desarrollo
-npm run start:dev
+pnpm run start:dev
 ```
 
 La API estará disponible en `http://localhost:3001`  
@@ -130,8 +131,8 @@ git checkout -b fix/timeout-soap-retencion
 # 3. Realiza tus cambios...
 
 # 4. Ejecuta las verificaciones antes del commit
-npm run lint
-npm run test
+pnpm run lint
+pnpm run test
 
 # 5. Haz commit siguiendo las convenciones (ver sección siguiente)
 git commit -m "feat(sri): add liquidacion-compra endpoint type 03"
@@ -144,9 +145,9 @@ git push origin feature/emision-liquidacion-compra
 
 ### Criterios para que un MR sea aceptado
 
-- [ ] El código compila sin errores (`npm run build`)
-- [ ] El linter no reporta errores (`npm run lint`)
-- [ ] Los tests existentes pasan (`npm run test`)
+- [ ] El código compila sin errores (`pnpm run build`)
+- [ ] El linter no reporta errores (`pnpm run lint`)
+- [ ] Los tests existentes pasan (`pnpm run test`)
 - [ ] Se añaden tests para los nuevos comportamientos
 - [ ] La documentación está actualizada (si aplica)
 - [ ] El commit sigue las [convenciones](#convenciones-de-commits)
@@ -231,8 +232,8 @@ src/modules/mi-modulo/
 El proyecto usa **ESLint** + **Prettier**. Ejecuta antes de cada commit:
 
 ```bash
-npm run format   # Aplica Prettier automáticamente
-npm run lint     # Verifica ESLint (con auto-fix)
+pnpm run format   # Aplica Prettier automáticamente
+pnpm run lint     # Verifica ESLint (con auto-fix)
 ```
 
 Puedes configurar tu editor para que lo haga automáticamente al guardar.
@@ -252,16 +253,16 @@ Puedes configurar tu editor para que lo haga automáticamente al guardar.
 
 ```bash
 # Todos los tests unitarios
-npm run test
+pnpm run test
 
 # Con cobertura
-npm run test:cov
+pnpm run test:cov
 
 # Modo watch (desarrollo)
-npm run test:watch
+pnpm run test:watch
 
 # Tests end-to-end
-npm run test:e2e
+pnpm run test:e2e
 ```
 
 ### Dónde escribir tests

@@ -19,7 +19,7 @@ Este directorio contiene la documentación técnica completa del sistema de fact
 
 ```bash
 # Desarrollo
-npm run start:dev
+pnpm run start:dev
 
 # Producción (Docker)
 docker-compose -f docker-compose.prod.yml up -d

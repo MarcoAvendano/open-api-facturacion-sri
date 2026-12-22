@@ -111,7 +111,7 @@ La mayoría de soluciones de facturación electrónica para Ecuador son librerí
 | Herramienta | Versión mínima |
 |---|---|
 | Node.js | 22+ |
-| npm | 10+ |
+| pnpm | 10+ |
 | PostgreSQL | 14+ |
 | Redis | 7+ |
 | Docker *(opcional)* | 24+ |
@@ -124,7 +124,8 @@ git clone https://github.com/AngeloBarzolaVillamar/open-api-facturacion-sri.git
 cd open-api-facturacion-sri
 
 # 2. Instalar dependencias
-npm install
+corepack enable
+pnpm install
 
 # 3. Configurar variables de entorno
 cp .env.example .env.development
@@ -134,7 +135,7 @@ cp .env.example .env.development
 psql -U postgres -d tu_db -f database/init.sql
 
 # 5. Iniciar en modo desarrollo
-npm run start:dev
+pnpm run start:dev
 ```
 
 La API estará disponible en: `http://localhost:3001`  
@@ -530,18 +531,18 @@ open-api-facturacion-sri/
 
 | Comando | Descripción |
 | ------- | ----------- |
-| `npm run start:dev` | Desarrollo con hot-reload |
-| `npm run start:prod` | Producción |
-| `npm run build` | Compilar TypeScript |
-| `npm run lint` | ESLint con auto-fix |
-| `npm run format` | Prettier |
-| `npm run test` | Tests unitarios |
-| `npm run test:cov` | Tests con cobertura |
-| `npm run test:e2e` | Tests end-to-end |
-| `npm run docker:up` | Levantar con docker-compose |
-| `npm run docker:dev` | Docker en modo desarrollo |
-| `npm run docker:push` | Build y publicar a Docker Hub |
-| `npm run docker:logs` | Ver logs del contenedor |
+| `pnpm run start:dev` | Desarrollo con hot-reload |
+| `pnpm run start:prod` | Producción |
+| `pnpm run build` | Compilar TypeScript |
+| `pnpm run lint` | ESLint con auto-fix |
+| `pnpm run format` | Prettier |
+| `pnpm run test` | Tests unitarios |
+| `pnpm run test:cov` | Tests con cobertura |
+| `pnpm run test:e2e` | Tests end-to-end |
+| `pnpm run docker:up` | Levantar con docker-compose |
+| `pnpm run docker:dev` | Docker en modo desarrollo |
+| `pnpm run docker:push` | Build y publicar a Docker Hub |
+| `pnpm run docker:logs` | Ver logs del contenedor |
 
 ---
 

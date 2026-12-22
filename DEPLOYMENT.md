@@ -27,7 +27,7 @@
   │  Código Fuente  │                   │   /opt/open-api-facturacion-sri  │
   │  open-api-facturacion-sri/   │                   │                     │
   │                 │                   │  docker-compose.yml │
-  │  npm run        │                   │  templates/         │
+  │  pnpm run        │                   │  templates/         │
   │  docker:push    │                   │  pdfs/              │
   └────────┬────────┘                   │  certs/             │
            │                            └──────────┬──────────┘
@@ -213,7 +213,7 @@ sudo systemctl reload nginx
 ```bash
 # 1. Hacer cambios al código
 # 2. Construir y publicar
-npm run docker:push
+pnpm run docker:push
 ```
 
 ### En el servidor:
