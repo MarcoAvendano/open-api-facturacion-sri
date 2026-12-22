@@ -33,8 +33,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       stack = exception.stack;
     }
 
+    // El token de SSE y la firma de los enlaces dan acceso a quien los lea
+    const url = request.url.replace(
+      /([?&](?:token|signature)=)[^&]*/g,
+      '$1***',
+    );
     this.logger.error(
-      `${request.method} ${request.url} - ${status} - ${message}`,
+      `${request.method} ${url} - ${status} - ${message}`,
       stack,
     );
 

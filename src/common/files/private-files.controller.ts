@@ -2,6 +2,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Logger,
   NotFoundException,
   Param,
   Query,
@@ -19,12 +20,15 @@ import { isPrivateFile } from './private-files';
 /** Error de `res.sendFile`: rango o precondición que no se cumple, etc. */
 interface SendFileError extends Error {
   status?: number;
+  code?: string;
   headers?: Record<string, string>;
 }
 
 @ApiTags('Generate PDF')
 @Controller('pdfs')
 export class PrivateFilesController {
+  private readonly logger = new Logger(PrivateFilesController.name);
+
   constructor(private readonly fileUrls: FileUrlService) {}
 
   /**
@@ -54,12 +58,24 @@ export class PrivateFilesController {
       fileName,
       { root: join(STORAGE_PATHS.pdfs, type) },
       (error?: SendFileError) => {
-        if (error && !res.headersSent) {
-          res
-            .status(error.status ?? 500)
-            .set(error.headers ?? {})
-            .end();
+        if (!error || res.headersSent) return;
+
+        const status = error.status ?? 500;
+        if (status >= 500) {
+          this.logger.error(
+            `No se pudo enviar ${type}/${fileName}: ${error.code ?? error.message}`,
+          );
         }
+        // Describen el archivo que no se envió: el cliente lo esperaría
+        for (const header of res.getHeaderNames()) {
+          if (/^(content-|etag$|last-modified$|cache-control$)/.test(header)) {
+            res.removeHeader(header);
+          }
+        }
+        res
+          .status(status)
+          .set(error.headers ?? {})
+          .end();
       },
     );
   }

@@ -1,4 +1,4 @@
-import { INestApplication, Module } from '@nestjs/common';
+import { INestApplication, Module, Logger } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -20,6 +20,7 @@ import {
   rmSync,
   symlinkSync,
   unlinkSync,
+  chmodSync,
   writeFileSync,
 } from 'fs';
 import { IncomingHttpHeaders, request as httpRequest, Server } from 'http';
@@ -603,6 +604,23 @@ describe('archivos privados (HTTP)', () => {
 
       expect((await open(fileUrl)).status).toBe(404);
       expect((await send('GET', `/pdfs/others/${fileName}`)).status).toBe(403);
+    });
+
+    it('un fallo de lectura responde 500 y queda registrado sin la firma', async () => {
+      const { fileUrl, fileName } = await save('a');
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      chmodSync(file('others', fileName), 0o000);
+      const reply = await open(fileUrl);
+      const missing = await open(`${fileUrl}x`);
+
+      expect([reply.status, reply.body]).toEqual([500, '']);
+      expect(missing.status).toBe(403);
+      const messages = log.mock.calls.map(([message]) => String(message));
+      expect(messages[0]).toBe(`No se pudo enviar others/${fileName}: EACCES`);
+      expect(messages.join()).not.toContain(
+        new URL(fileUrl).searchParams.get('signature'),
+      );
+      log.mockRestore();
     });
 
     it('un enlace cuyo archivo pasó a ser symlink o carpeta no abre', async () => {
