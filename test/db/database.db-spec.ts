@@ -113,7 +113,7 @@ describe('Drizzle sobre DatabaseService', () => {
     }
   });
 
-  it('registra las consultas lentas y fallidas sin exponer datos', async () => {
+  it('registra las consultas lentas y fallidas sin exponer el SQL', async () => {
     const slow = await connectTestDatabase({ DB_SLOW_QUERY_THRESHOLD_MS: 20 });
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
