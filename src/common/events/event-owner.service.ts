@@ -48,7 +48,7 @@ export class EventOwnerService {
       return owners.length === 1 ? owners[0] : undefined;
     } catch (error) {
       this.logger.error(
-        `No se pudo determinar el dueño de un evento: ${(error as Error).message}`,
+        `No se pudo determinar el dueño de un evento (emisorId=${emisorId}, claveAcceso=${claveAcceso}, emisorRuc=${ruc}): ${(error as Error).message}`,
       );
       return undefined;
     }

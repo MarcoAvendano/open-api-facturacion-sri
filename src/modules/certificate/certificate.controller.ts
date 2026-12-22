@@ -9,13 +9,14 @@ import {
   UseInterceptors,
   UploadedFile,
   HttpException,
+  InternalServerErrorException,
   BadRequestException,
   NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { readFileSync, rmSync } from 'fs';
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -188,13 +189,7 @@ export class CertificateController {
     const limpiados = cleared.map(({ id, ruc }) => ({ id, ruc }));
 
     // Eliminar archivo físico solo si ningún emisor lo usa
-    const enUso = await this.emisoresRepository.isCertificadoReferenciado(
-      fileName,
-      'todos',
-    );
-    if (!enUso) {
-      this.certificateService.deleteCertificate(fileName);
-    }
+    await this.removeUnreferenced([fileName]);
 
     const tenants = new Set(cleared.map((emisor) => emisor.tenant_id));
 
@@ -330,13 +325,6 @@ export class CertificateController {
         response.data.warning = validation.warning;
       }
 
-      this.eventEmitter.emit('certificado.subido', {
-        fileName: file.filename,
-        size: file.size,
-        subject: validation.subject?.commonName || '',
-        tenantId: emisor.tenantId ?? null,
-      });
-
       // Bind certificate to emisor (mandatory)
       const filePath = join(STORAGE_PATHS.certs, file.filename);
       const p12Buffer = readFileSync(filePath);
@@ -351,22 +339,28 @@ export class CertificateController {
         p12Buffer,
       );
 
-      if (bindingResult.success) {
-        response.data.emisorBinding = {
-          ruc: ruc,
-          message: 'Certificado vinculado al emisor correctamente',
-        };
-        this.logger.log(
-          `Certificado ${file.filename} vinculado al emisor RUC: ${ruc}`,
-        );
-      } else {
-        // Sin vincular nadie puede usar el archivo: no se conserva
-        rmSync(filePath, { force: true });
-        response.data.emisorBindingWarning = bindingResult.message;
+      if (!bindingResult.success) {
         this.logger.warn(
           `No se pudo vincular certificado: ${bindingResult.message}`,
         );
+        throw new InternalServerErrorException(
+          'No se pudo vincular el certificado al emisor. Intente nuevamente.',
+        );
       }
+
+      response.data.emisorBinding = {
+        ruc: ruc,
+        message: 'Certificado vinculado al emisor correctamente',
+      };
+      this.logger.log(
+        `Certificado ${file.filename} vinculado al emisor RUC: ${ruc}`,
+      );
+      this.eventEmitter.emit('certificado.subido', {
+        fileName: file.filename,
+        size: file.size,
+        subject: validation.subject?.commonName || '',
+        tenantId: emisor.tenantId ?? null,
+      });
 
       return response;
     } catch (error) {
@@ -396,9 +390,9 @@ export class CertificateController {
 
   /**
    * Borra los archivos que ya nadie referencia, para no dejar claves privadas
-   * huérfanas. Un fallo no deshace el vínculo: solo se registra.
+   * huérfanas. Un fallo no deshace lo ya guardado en la base: solo se registra.
    */
-  private async removeReplaced(fileNames: string[]): Promise<void> {
+  private async removeUnreferenced(fileNames: string[]): Promise<void> {
     for (const fileName of new Set(fileNames)) {
       try {
         const enUso = await this.emisoresRepository.isCertificadoReferenciado(
@@ -408,7 +402,7 @@ export class CertificateController {
         if (!enUso) this.certificateService.deleteCertificate(fileName);
       } catch (error) {
         this.logger.warn(
-          `No se pudo borrar el certificado reemplazado ${fileName}: ${(error as Error).message}`,
+          `No se pudo borrar el archivo del certificado ${fileName}: ${(error as Error).message}`,
         );
       }
     }
@@ -441,16 +435,14 @@ export class CertificateController {
         certificado_p12: p12Buffer,
       };
       // SUPERADMIN: el RUC identifica al titular, se vinculan todos sus emisores
-      const porRuc = user.rol === UserRole.SUPERADMIN;
-      const anteriores = await this.emisoresRepository.findCertificadoNombres(
-        porRuc ? { ruc } : { id: emisor.id },
-      );
-      if (porRuc) {
-        await this.emisoresRepository.linkCertificadoByRuc(ruc, certificado);
-      } else {
-        await this.emisoresRepository.linkCertificado(emisor.id, certificado);
-      }
-      await this.removeReplaced(anteriores);
+      const reemplazados =
+        user.rol === UserRole.SUPERADMIN
+          ? await this.emisoresRepository.linkCertificadoByRuc(ruc, certificado)
+          : await this.emisoresRepository.linkCertificado(
+              emisor.id,
+              certificado,
+            );
+      await this.removeUnreferenced(reemplazados);
 
       // FIX P4: Invalidar caché del certificado en XmlSignerService
       // para forzar la carga del nuevo P12 en la próxima firma

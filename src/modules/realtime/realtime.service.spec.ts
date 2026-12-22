@@ -308,6 +308,27 @@ describe('RealtimeService', () => {
       },
     );
 
+    it('entrega en el orden de emisión aunque una consulta tarde más', async () => {
+      const owner = { emisorId: 'e-1', tenantId: 'tenant-1' };
+      resolver.resolve
+        .mockImplementationOnce(
+          () => new Promise((done) => setTimeout(() => done(owner), 20)),
+        )
+        .mockRejectedValueOnce(new Error('inesperado'))
+        .mockResolvedValue(owner);
+
+      await Promise.allSettled([
+        service.handleComprobanteCreado(payload),
+        service.handleComprobanteRechazado(payload),
+        service.handleComprobanteAutorizado(payload),
+      ]);
+
+      expect(uno.map(({ event }) => event)).toEqual([
+        'comprobante.creado',
+        'comprobante.autorizado',
+      ]);
+    });
+
     it.each(['handleCertificadoSubido', 'handleCertificadoEliminado'] as const)(
       '%s usa el tenant del evento y sin él solo llega a SUPERADMIN',
       (handler) => {

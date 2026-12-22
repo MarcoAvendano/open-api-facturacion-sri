@@ -349,15 +349,6 @@ describe('EmisoresRepository', () => {
     });
     const after = await filas();
 
-    expect(await repository.findCertificadoNombres({ id: id(1) })).toEqual([
-      'firma.p12',
-    ]);
-    expect(await repository.findCertificadoNombres({ id: id(9) })).toEqual([]);
-    const delRuc = [before[1].certificado_nombre, 'firma.p12'].filter(Boolean);
-    expect(
-      (await repository.findCertificadoNombres({ ruc: rucA })).sort(),
-    ).toEqual(delRuc.sort());
-
     expect(after[0]).toEqual({
       ...before[0],
       certificado_nombre: 'firma.p12',
@@ -393,6 +384,48 @@ describe('EmisoresRepository', () => {
       certificado_updated_at: unaFecha,
     });
     expect(after.slice(1)).toEqual(before.slice(1));
+  });
+
+  it('al vincular devuelve los certificados reemplazados', async () => {
+    await db.query(
+      `UPDATE emisores SET ruc = '${rucA}', certificado_nombre = 'viejo-' || id WHERE id IN ('${id(1)}', '${id(2)}')`,
+    );
+    const certificado = {
+      certificado_nombre: 'nuevo',
+      certificado_password_encrypted: 'iv:cifrado',
+      certificado_valido_hasta: venceEl,
+      certificado_sujeto: 'CN=X',
+      certificado_p12: p12,
+    };
+
+    expect(await repository.linkCertificado(id(9), certificado)).toEqual([]);
+    expect(await repository.linkCertificado(id(1), certificado)).toEqual([
+      `viejo-${id(1)}`,
+    ]);
+    expect(
+      (await repository.linkCertificadoByRuc(rucA, certificado)).sort(),
+    ).toEqual(['nuevo', `viejo-${id(2)}`]);
+  });
+
+  it('vincular en simultáneo devuelve cada certificado reemplazado una sola vez', async () => {
+    await db.query(`UPDATE emisores SET certificado_nombre = 'inicial'`);
+    const nombres = Array.from({ length: 8 }, (_, i) => `nuevo-${i}`);
+    const anteriores = await Promise.all(
+      nombres.map((certificado_nombre) =>
+        repository.linkCertificado(id(1), {
+          certificado_nombre,
+          certificado_password_encrypted: 'iv:cifrado',
+          certificado_valido_hasta: venceEl,
+          certificado_sujeto: 'CN=X',
+          certificado_p12: p12,
+        }),
+      ),
+    );
+    const actual = (await filas())[0].certificado_nombre;
+
+    expect([...anteriores.flat(), actual].sort()).toEqual(
+      ['inicial', ...nombres].sort(),
+    );
   });
 
   it('deja que PostgreSQL rechace una fecha de vencimiento inválida', async () => {

@@ -23,6 +23,8 @@ export class RealtimeService {
   private readonly logger = new Logger(RealtimeService.name);
   private readonly connections = new Map<string, ClientConnection>();
   private readonly jwtSecret: string;
+  /** Entrega en curso: la siguiente espera, para conservar el orden. */
+  private pending: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -100,13 +102,17 @@ export class RealtimeService {
   }
 
   /** Los emisores de estos eventos no indican tenant: hay que resolverlo. */
-  private async sendComprobante(
+  private sendComprobante(
     event: string,
     data: Record<string, unknown>,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    const owner = await this.eventOwner.resolve(payload);
-    this.sendToTenant(event, data, owner?.tenantId);
+    const delivery = this.pending.then(async () => {
+      const owner = await this.eventOwner.resolve(payload);
+      this.sendToTenant(event, data, owner?.tenantId);
+    });
+    this.pending = delivery.catch(() => undefined);
+    return delivery;
   }
 
   @OnEvent('comprobante.autorizado')

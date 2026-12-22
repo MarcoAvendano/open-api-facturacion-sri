@@ -255,45 +255,38 @@ export class EmisoresRepository {
     return rows.map((row) => row.nombre!);
   }
 
-  /** Certificados que hoy usan el emisor indicado o los emisores de un RUC. */
-  async findCertificadoNombres(
-    filtro: { id: string } | { ruc: string },
-  ): Promise<string[]> {
-    const rows = await this.db.orm
-      .select({ nombre: emisores.certificado_nombre })
-      .from(emisores)
-      .where(
-        and(
-          'id' in filtro
-            ? eq(emisores.id, filtro.id)
-            : eq(emisores.ruc, filtro.ruc),
-          isNotNull(emisores.certificado_nombre),
-        ),
-      );
-    return rows.map((row) => row.nombre!);
-  }
-
   /** Vincula al emisor indicado el certificado guardado en disco y en la base. */
   async linkCertificado(
     id: string,
     certificado: CertificadoVinculado,
-  ): Promise<void> {
-    await this.vincular(eq(emisores.id, id), certificado);
+  ): Promise<string[]> {
+    return this.vincular(eq(emisores.id, id), certificado);
   }
 
   /** Vincula el certificado a todos los emisores del RUC, de cualquier tenant. */
   async linkCertificadoByRuc(
     ruc: string,
     certificado: CertificadoVinculado,
-  ): Promise<void> {
-    await this.vincular(eq(emisores.ruc, ruc), certificado);
+  ): Promise<string[]> {
+    return this.vincular(eq(emisores.ruc, ruc), certificado);
   }
 
+  /**
+   * Devuelve los nombres reemplazados. Los lee bloqueando las filas en la misma
+   * sentencia: dos subidas simultáneas no pueden informar el mismo.
+   */
   private async vincular(
     filtro: SQL,
     certificado: CertificadoVinculado,
-  ): Promise<void> {
-    await this.db.orm
+  ): Promise<string[]> {
+    const previo = this.db.orm
+      .select({ id: emisores.id, nombre: emisores.certificado_nombre })
+      .from(emisores)
+      .where(filtro)
+      .for('update')
+      .as('previo');
+
+    const rows = await this.db.orm
       .update(emisores)
       .set({
         ...certificado,
@@ -302,7 +295,10 @@ export class EmisoresRepository {
         ),
         certificado_updated_at: sql`now()`,
       })
-      .where(filtro);
+      .from(previo)
+      .where(eq(emisores.id, previo.id))
+      .returning({ nombre: previo.nombre });
+    return rows.flatMap((row) => row.nombre ?? []);
   }
 
   async findCertificadoActivoByRuc(

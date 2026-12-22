@@ -123,10 +123,16 @@ describe('EventOwnerService', () => {
   it('un error de consulta se registra y cuenta como desconocido', async () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     expect(
-      await resolver.resolve({ emisorId: 'no-uuid', emisorRuc: RUC_A }),
+      await resolver.resolve({
+        emisorId: 'no-uuid',
+        claveAcceso: clave(RUC_A),
+      }),
     ).toBeUndefined();
+    // Con los datos para reenviar el evento a mano
     expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('determinar el dueño'),
+      expect.stringMatching(
+        new RegExp(`dueño.*emisorId=no-uuid.*claveAcceso=${clave(RUC_A)}`),
+      ),
     );
   });
 });

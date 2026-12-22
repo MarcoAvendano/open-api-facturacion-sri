@@ -7,7 +7,6 @@ import {
 import { Test } from '@nestjs/testing';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
-  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -137,16 +136,6 @@ class FakeRepository {
     ),
   );
 
-  findCertificadoNombres = jest.fn((filtro: { id: string } | { ruc: string }) =>
-    Promise.resolve(
-      this.rows
-        .filter((r) =>
-          'id' in filtro ? r.id === filtro.id : r.ruc === filtro.ruc,
-        )
-        .flatMap((r) => r.certificado_nombre ?? []),
-    ),
-  );
-
   isCertificadoReferenciado = jest.fn((nombre: string, alcance: Alcance) =>
     Promise.resolve(
       this.where(alcance, (r) => r.certificado_nombre === nombre).length > 0,
@@ -162,22 +151,21 @@ class FakeRepository {
   });
 
   linkCertificado = jest.fn(
-    (id: string, data: { certificado_nombre: string }) => {
-      this.rows
-        .filter((r) => r.id === id)
-        .forEach((r) => (r.certificado_nombre = data.certificado_nombre));
-      return Promise.resolve();
-    },
+    (id: string, data: { certificado_nombre: string }) =>
+      this.link((r) => r.id === id, data.certificado_nombre),
   );
 
   linkCertificadoByRuc = jest.fn(
-    (ruc: string, data: { certificado_nombre: string }) => {
-      this.rows
-        .filter((r) => r.ruc === ruc)
-        .forEach((r) => (r.certificado_nombre = data.certificado_nombre));
-      return Promise.resolve();
-    },
+    (ruc: string, data: { certificado_nombre: string }) =>
+      this.link((r) => r.ruc === ruc, data.certificado_nombre),
   );
+
+  private link(match: (row: Row) => boolean, nombre: string) {
+    const rows = this.rows.filter(match);
+    const anteriores = rows.flatMap((r) => r.certificado_nombre ?? []);
+    rows.forEach((r) => (r.certificado_nombre = nombre));
+    return Promise.resolve(anteriores);
+  }
 
   linked() {
     return Object.fromEntries(
@@ -212,7 +200,6 @@ interface Body {
     pagination: Record<string, unknown> | null;
     emisores: { id: string; ruc: string }[];
     emisoresActualizados: number;
-    emisorBindingWarning?: string;
   };
 }
 const bodyOf = (res: { body: unknown }) => res.body as Body;
@@ -420,6 +407,24 @@ describe('CertificateController: propiedad de certificados', () => {
       expect(files()).toEqual(['a.p12', 'b.p12', 'orphan.p12']);
     });
 
+    it('termina el borrado aunque el archivo no se pueda eliminar', async () => {
+      jest
+        .spyOn(app.get(CertificateService), 'deleteCertificate')
+        .mockImplementation(() => {
+          throw new Error('EPERM');
+        });
+      await http()
+        .delete('/certificates/delete-cert/a.p12')
+        .set('x-user', 'a')
+        .expect(200);
+
+      expect(repository.linked().ea).toBeNull();
+      expect(emit).toHaveBeenCalledWith(
+        'certificado.eliminado',
+        expect.objectContaining({ tenantId: TENANT_A }),
+      );
+    });
+
     it('borra el archivo propio no compartido', async () => {
       await del('a', 'a.p12').expect(200);
       expect(files()).toEqual(['b.p12', 'orphan.p12', 'shared.p12']);
@@ -511,7 +516,6 @@ describe('CertificateController: propiedad de certificados', () => {
       rmSync(join(dir, 'a.p12'));
       const res = await upload('a', ok(RUC_A)).expect(201);
 
-      expect(bodyOf(res).data.emisorBindingWarning).toBeUndefined();
       expect(repository.linked().ea).toBe(bodyOf(res).data.fileName);
       expect(added()).toEqual([bodyOf(res).data.fileName]);
     });
@@ -618,16 +622,12 @@ describe('CertificateController: propiedad de certificados', () => {
       expect(body.message).toBe(error.message);
     });
 
-    it('borra el archivo nuevo si no se pudo vincular', async () => {
-      encrypt.mockRejectedValue(new Error('sin clave'));
-      const linked = repository.linked();
-      const res = await upload('a', ok(RUC_A)).expect(201);
-
-      expect(bodyOf(res).data.emisorBindingWarning).toBe('sin clave');
-      expect(files()).toEqual(EXISTING);
-      expectOriginalsIntact();
-      expect(repository.linked()).toEqual(linked);
-      expect(existsSync(join(dir, bodyOf(res).data.fileName))).toBe(false);
+    it('si no se pudo vincular responde error y borra el archivo nuevo', async () => {
+      encrypt.mockRejectedValue(new Error('detalle interno'));
+      const body = await fails('a', ok(RUC_A), 500);
+      expect(body.message).toBe(
+        'No se pudo vincular el certificado al emisor. Intente nuevamente.',
+      );
     });
   });
 });
