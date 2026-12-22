@@ -52,6 +52,13 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ## [Sin publicar]
 
+### Corregido
+
+- Un usuario sin tenant ya no ve los comprobantes de todos al listar sin `rucEmisor`: recibe una lista vacía.
+- Un comprobante con una solicitud de anulación pendiente no se puede reintentar ni anular directamente (400), y una solicitud no se puede aceptar si el SRI ya autorizó el comprobante.
+- El evento `comprobante.anulado` informa el estado real anterior al aceptar una solicitud, en lugar de `AUTORIZADO` siempre.
+- El RIDE imprime el subtotal de cada línea, que salía en 0.
+
 > Los siguientes cambios están planificados y propuestos para las próximas versiones del proyecto.
 
 ---

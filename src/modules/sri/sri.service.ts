@@ -18,7 +18,11 @@ import {
   XmlBuilderService,
 } from './services';
 import { AnulacionesRepository } from './anulaciones.repository';
-import { SriRepositoryService } from './services/sri-repository.service';
+import {
+  SriRepositoryService,
+  type ComprobanteCambios,
+} from './services/sri-repository.service';
+import type { OrmTx } from '../../database/database.service';
 import { XmlStorageService } from './services/xml-storage.service';
 import {
   CreateFacturaDto,
@@ -482,76 +486,90 @@ export class SriService {
   async anularComprobante(
     claveAcceso: string,
   ): Promise<{ message: string; claveAcceso: string; estadoAnterior: string }> {
-    const comprobante =
-      await this.repository.findComprobanteByClaveAcceso(claveAcceso);
-
-    if (!comprobante) {
-      throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
-    }
-
-    const estadoActual = comprobante.estado as string;
-
-    // No permitir anular comprobantes autorizados
-    if (estadoActual === 'AUTORIZADO') {
-      throw new BadRequestException(
-        'No se puede anular un comprobante que ya fue AUTORIZADO por el SRI. ' +
-          'Para anular comprobantes autorizados, debe emitir una Nota de Crédito.',
-      );
-    }
-
-    // No permitir anular si ya está anulado
-    if (estadoActual === 'ANULADO') {
-      throw new BadRequestException('El comprobante ya está ANULADO');
-    }
-
-    // #3: Bloquear anulación de facturas a consumidor final
-    if (
-      comprobante.tipo_comprobante === '01' &&
-      comprobante.receptor_identificacion === '9999999999999'
-    ) {
-      throw new BadRequestException(
-        'No se puede anular una factura emitida a Consumidor Final (identificación 9999999999999). ' +
-          'Las facturas a consumidor final no son anulables en línea.',
-      );
-    }
-
-    // #4: Validar plazo de anulación en línea (hasta día 7 del mes siguiente a la emisión)
-    // Excepción: retenciones ISD no tienen plazo de anulación (Art. 26 Reglamento ISD)
-    const esRetencionISD =
-      comprobante.tipo_comprobante === '07' &&
-      (await this.esComprobanteRetencionISD(comprobante.id));
-
-    if (!esRetencionISD) {
-      const fechaEmision = new Date(comprobante.fecha_emision);
-      const ahora = new Date();
-      const dia7MesSiguiente = new Date(
-        fechaEmision.getFullYear(),
-        fechaEmision.getMonth() + 1,
-        7,
-        23,
-        59,
-        59,
-        999,
-      );
-
-      // NAC-DGERCGC25-00000017: si el día 7 cae en fin de semana o feriado,
-      // el plazo se extiende al siguiente día hábil
-      const plazoFinal = siguienteDiaHabil(dia7MesSiguiente);
-
-      if (ahora > plazoFinal) {
-        throw new BadRequestException(
-          `El plazo para anular en línea ha expirado. Solo se puede anular hasta el día 7 del mes siguiente a la emisión ` +
-            `(límite: ${plazoFinal.toLocaleDateString('es-EC')}). ` +
-            `Fecha de emisión del comprobante: ${fechaEmision.toLocaleDateString('es-EC')}.`,
+    // El bloqueo pone en fila esta anulación con las solicitudes simultáneas
+    const comprobante = await this.repository.executeInTransaction(
+      async (tx) => {
+        const comprobante = await this.repository.lockComprobanteByClaveAcceso(
+          claveAcceso,
+          tx,
         );
-      }
-    }
 
-    // Actualizar estado a ANULADO
-    await this.repository.updateComprobante(comprobante.id, {
-      estado: 'ANULADO',
-      estado_sri: 'ANULADO',
-    });
+        if (!comprobante) {
+          throw new BadRequestException(
+            `Comprobante ${claveAcceso} no encontrado`,
+          );
+        }
+
+        const estadoActual = comprobante.estado as string;
+
+        // No permitir anular comprobantes autorizados
+        if (estadoActual === 'AUTORIZADO') {
+          throw new BadRequestException(
+            'No se puede anular un comprobante que ya fue AUTORIZADO por el SRI. ' +
+              'Para anular comprobantes autorizados, debe emitir una Nota de Crédito.',
+          );
+        }
+
+        // No permitir anular si ya está anulado
+        if (estadoActual === 'ANULADO') {
+          throw new BadRequestException('El comprobante ya está ANULADO');
+        }
+
+        await this.validarSinSolicitudPendiente(claveAcceso, tx);
+
+        // #3: Bloquear anulación de facturas a consumidor final
+        if (
+          comprobante.tipo_comprobante === '01' &&
+          comprobante.receptor_identificacion === '9999999999999'
+        ) {
+          throw new BadRequestException(
+            'No se puede anular una factura emitida a Consumidor Final (identificación 9999999999999). ' +
+              'Las facturas a consumidor final no son anulables en línea.',
+          );
+        }
+
+        // #4: Validar plazo de anulación en línea (hasta día 7 del mes siguiente a la emisión)
+        // Excepción: retenciones ISD no tienen plazo de anulación (Art. 26 Reglamento ISD)
+        const esRetencionISD =
+          comprobante.tipo_comprobante === '07' &&
+          (await this.esComprobanteRetencionISD(comprobante.id, tx));
+
+        if (!esRetencionISD) {
+          const fechaEmision = new Date(comprobante.fecha_emision);
+          const ahora = new Date();
+          const dia7MesSiguiente = new Date(
+            fechaEmision.getFullYear(),
+            fechaEmision.getMonth() + 1,
+            7,
+            23,
+            59,
+            59,
+            999,
+          );
+
+          // NAC-DGERCGC25-00000017: si el día 7 cae en fin de semana o feriado,
+          // el plazo se extiende al siguiente día hábil
+          const plazoFinal = siguienteDiaHabil(dia7MesSiguiente);
+
+          if (ahora > plazoFinal) {
+            throw new BadRequestException(
+              `El plazo para anular en línea ha expirado. Solo se puede anular hasta el día 7 del mes siguiente a la emisión ` +
+                `(límite: ${plazoFinal.toLocaleDateString('es-EC')}). ` +
+                `Fecha de emisión del comprobante: ${fechaEmision.toLocaleDateString('es-EC')}.`,
+            );
+          }
+        }
+
+        // Actualizar estado a ANULADO
+        await this.repository.updateComprobante(
+          comprobante.id,
+          { estado: 'ANULADO', estado_sri: 'ANULADO' },
+          tx,
+        );
+        return comprobante;
+      },
+    );
+    const estadoActual = comprobante.estado as string;
 
     this.logger.log(
       `Comprobante ${claveAcceso} anulado. Estado anterior: ${estadoActual}`,
@@ -605,6 +623,8 @@ export class SriService {
       );
     }
 
+    await this.validarSinSolicitudPendiente(claveAcceso);
+
     // Obtener path del XML firmado desde la BD
     const xmlRecord = await this.repository.findXmlByComprobanteId(
       comprobante.id,
@@ -638,14 +658,21 @@ export class SriService {
 
     // Actualizar estado del comprobante
     const esAutorizado = resultado.success && resultado.estado === 'AUTORIZADO';
-    const nuevoEstado = esAutorizado ? 'AUTORIZADO' : resultado.estado;
-
-    await this.repository.updateComprobante(comprobante.id, {
-      estado: nuevoEstado,
-      estado_sri: resultado.estado,
-      fecha_autorizacion: resultado.fechaAutorizacion,
-      numero_autorizacion: resultado.numeroAutorizacion,
-    });
+    const guardado = await this.guardarResultadoSri(
+      claveAcceso,
+      comprobante.id,
+      {
+        estado: esAutorizado ? 'AUTORIZADO' : resultado.estado,
+        estado_sri: resultado.estado,
+        fecha_autorizacion: resultado.fechaAutorizacion,
+        numero_autorizacion: resultado.numeroAutorizacion,
+      },
+    );
+    const nuevoEstado = guardado
+      ? esAutorizado
+        ? 'AUTORIZADO'
+        : resultado.estado
+      : 'ANULADO';
 
     // Si fue autorizado, guardar XML autorizado
     if (esAutorizado && resultado.xmlAutorizado) {
@@ -870,12 +897,16 @@ export class SriService {
             estadoSri = auth.estado || 'DESCONOCIDO';
 
             if (auth.estado === 'AUTORIZADO') {
-              await this.repository.updateComprobante(comp.id as string, {
-                estado: 'AUTORIZADO',
-                estado_sri: 'AUTORIZADO',
-                fecha_autorizacion: auth.fechaAutorizacion,
-                numero_autorizacion: auth.numeroAutorizacion,
-              });
+              await this.guardarResultadoSri(
+                comp.claveAcceso,
+                comp.id as string,
+                {
+                  estado: 'AUTORIZADO',
+                  estado_sri: 'AUTORIZADO',
+                  fecha_autorizacion: auth.fechaAutorizacion,
+                  numero_autorizacion: auth.numeroAutorizacion,
+                },
+              );
 
               if (auth.comprobante) {
                 const fecha = new Date(comp.fechaEmision);
@@ -908,15 +939,18 @@ export class SriService {
                 numeroAutorizacion: auth.numeroAutorizacion,
               });
             } else if (
-              (auth.estado as string) === 'RECHAZADO' ||
-              (auth.estado as string) === 'DEVUELTA' ||
-              (auth.estado as string) === 'NO AUTORIZADO'
+              ((auth.estado as string) === 'RECHAZADO' ||
+                (auth.estado as string) === 'DEVUELTA' ||
+                (auth.estado as string) === 'NO AUTORIZADO') &&
+              (await this.guardarResultadoSri(
+                comp.claveAcceso,
+                comp.id as string,
+                {
+                  estado: auth.estado as string,
+                  estado_sri: auth.estado as string,
+                },
+              ))
             ) {
-              await this.repository.updateComprobante(comp.id as string, {
-                estado: auth.estado as string,
-                estado_sri: auth.estado as string,
-              });
-
               accion = 'ACTUALIZADO';
               actualizados++;
               this.logger.log(
@@ -1051,7 +1085,10 @@ export class SriService {
         }
 
         // Verificar si ya existe una solicitud pendiente
-        const existing = await this.anulaciones.findPendiente(claveAcceso, tx);
+        const [existing] = await this.anulaciones.findPendientes(
+          claveAcceso,
+          tx,
+        );
         if (existing) {
           throw new BadRequestException(
             `Ya existe una solicitud de anulación pendiente (ID: ${existing.id}) para este comprobante.`,
@@ -1161,8 +1198,7 @@ export class SriService {
       }
 
       // Verificar plazo de 5 días hábiles
-      const creadoAt = new Date(solicitud.creado_at ?? 0);
-      const vencida = this.calcularDiasHabiles(creadoAt, new Date()) > 5;
+      const vencida = this.solicitudVencida(solicitud.creado_at);
 
       const cambiada = vencida
         ? await this.anulaciones.expirar(solicitudId, tx)
@@ -1177,7 +1213,20 @@ export class SriService {
         throw yaRespondida(actual!.estado);
       }
 
+      let estadoAnterior: string | null | undefined;
       if (!vencida && respuesta === 'ACEPTADA') {
+        // El SRI pudo autorizarlo después de creada la solicitud
+        const comprobante = await this.repository.lockComprobanteByClaveAcceso(
+          solicitud.comprobante_clave_acceso,
+          tx,
+        );
+        if (comprobante?.estado === 'AUTORIZADO') {
+          throw new BadRequestException(
+            'No se puede anular un comprobante AUTORIZADO. Emita una nota de crédito.',
+          );
+        }
+        estadoAnterior = comprobante?.estado;
+
         // Anular el comprobante
         await this.repository.updateComprobanteByClaveAcceso(
           solicitud.comprobante_clave_acceso,
@@ -1185,7 +1234,7 @@ export class SriService {
           tx,
         );
       }
-      return { ...solicitud, vencida };
+      return { ...solicitud, vencida, estadoAnterior };
     });
 
     // Fuera de la transacción: la solicitud debe quedar EXPIRADA
@@ -1199,7 +1248,7 @@ export class SriService {
       this.eventEmitter.emit('comprobante.anulado', {
         claveAcceso: solicitud.comprobante_clave_acceso,
         tipoComprobante: solicitud.tipo_comprobante,
-        estadoAnterior: 'AUTORIZADO',
+        estadoAnterior: solicitud.estadoAnterior,
       });
 
       this.logger.log(
@@ -1298,8 +1347,57 @@ export class SriService {
    */
   private async esComprobanteRetencionISD(
     comprobanteId: string,
+    tx: OrmTx,
   ): Promise<boolean> {
-    return this.repository.existsRetencionIsd(comprobanteId);
+    return this.repository.existsRetencionIsd(comprobanteId, tx);
+  }
+
+  /** El receptor tiene 5 días hábiles para responder. */
+  private solicitudVencida(creadoAt: Date | null): boolean {
+    return this.calcularDiasHabiles(new Date(creadoAt ?? 0), new Date()) > 5;
+  }
+
+  /**
+   * Con una anulación por responder, el comprobante no se reenvía ni se anula
+   * por otra vía. Una solicitud vencida ya no se puede aceptar: no cuenta.
+   */
+  private async validarSinSolicitudPendiente(
+    claveAcceso: string,
+    tx?: OrmTx,
+  ): Promise<void> {
+    const pendientes = await this.anulaciones.findPendientes(claveAcceso, tx);
+    const vigente = pendientes.find((s) => !this.solicitudVencida(s.creado_at));
+    if (vigente) {
+      throw new BadRequestException(
+        `El comprobante tiene una solicitud de anulación pendiente (ID: ${vigente.id}). Respóndala antes de continuar.`,
+      );
+    }
+  }
+
+  /**
+   * Guarda lo que respondió el SRI. El comprobante pudo anularse mientras se
+   * esperaba: solo una autorización, que vale ante el SRI, reemplaza esa
+   * anulación. `false` si sigue anulado.
+   */
+  private async guardarResultadoSri(
+    claveAcceso: string,
+    comprobanteId: string,
+    cambios: ComprobanteCambios,
+  ): Promise<boolean> {
+    return this.repository.executeInTransaction(async (tx) => {
+      const actual = await this.repository.lockComprobanteByClaveAcceso(
+        claveAcceso,
+        tx,
+      );
+      if (actual?.estado === 'ANULADO') {
+        if (cambios.estado !== 'AUTORIZADO') return false;
+        this.logger.warn(
+          `...${claveAcceso.slice(-8)}: el SRI autorizó un comprobante anulado localmente; queda AUTORIZADO`,
+        );
+      }
+      await this.repository.updateComprobante(comprobanteId, cambios, tx);
+      return true;
+    });
   }
 
   // ==========================================

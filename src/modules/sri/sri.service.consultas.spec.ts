@@ -14,6 +14,8 @@ import { XmlStorageService } from './services/xml-storage.service';
 import { XmlBuilderService } from './services';
 import { AnulacionesRepository } from './anulaciones.repository';
 
+const mockTx = { tx: true } as any;
+
 describe('SriService — Consultas', () => {
   let service: SriService;
   let repository: jest.Mocked<SriRepositoryService>;
@@ -46,6 +48,8 @@ describe('SriService — Consultas', () => {
             findXmlByComprobanteId: jest.fn(),
             existsRetencionIsd: jest.fn().mockResolvedValue(false),
             updateComprobante: jest.fn(),
+            executeInTransaction: jest.fn(),
+            lockComprobanteByClaveAcceso: jest.fn(),
             saveXml: jest.fn(),
           },
         },
@@ -103,12 +107,20 @@ describe('SriService — Consultas', () => {
           provide: GuiaRemisionService,
           useValue: {},
         },
-        { provide: AnulacionesRepository, useValue: {} },
+        {
+          provide: AnulacionesRepository,
+          useValue: { findPendientes: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
     service = module.get(SriService);
     repository = module.get(SriRepositoryService);
+    repository.executeInTransaction.mockImplementation((run) => run(mockTx));
+    // Con bloqueo o sin él, se lee la misma fila
+    repository.lockComprobanteByClaveAcceso.mockImplementation((clave) =>
+      repository.findComprobanteByClaveAcceso(clave),
+    );
     sriSoapClient = module.get(SriSoapClient);
     xmlStorage = module.get(XmlStorageService);
     eventEmitter = module.get(EventEmitter2);
@@ -746,10 +758,11 @@ describe('SriService — Consultas', () => {
 
       expect(result.message).toContain('anulado');
       expect(result.estadoAnterior).toBe('PENDIENTE');
-      expect(repository.updateComprobante).toHaveBeenCalledWith('comp-1', {
-        estado: 'ANULADO',
-        estado_sri: 'ANULADO',
-      });
+      expect(repository.updateComprobante).toHaveBeenCalledWith(
+        'comp-1',
+        { estado: 'ANULADO', estado_sri: 'ANULADO' },
+        mockTx,
+      );
     });
 
     it('U-ANU-02: anular DEVUELTA cambia estado a ANULADO', async () => {
@@ -847,6 +860,7 @@ describe('SriService — Consultas', () => {
         expect.objectContaining({
           estado: 'AUTORIZADO',
         }),
+        mockTx,
       );
     });
 

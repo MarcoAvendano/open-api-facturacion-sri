@@ -960,8 +960,11 @@ export class SriRepositoryService {
   }
 
   /** Si el comprobante retiene algún código activo de tipo ISD. */
-  async existsRetencionIsd(comprobanteId: string): Promise<boolean> {
-    const rows = await this.db.orm
+  async existsRetencionIsd(
+    comprobanteId: string,
+    tx?: OrmTx,
+  ): Promise<boolean> {
+    const rows = await (tx ?? this.db.orm)
       .select({ id: comprobante_retenciones.id })
       .from(comprobante_retenciones)
       .innerJoin(

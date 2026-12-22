@@ -12,6 +12,8 @@ import { EmisoresRepository } from '../../src/modules/emisores/emisores.reposito
 import { EmisoresService } from '../../src/modules/emisores/emisores.service';
 import { AnulacionesRepository } from '../../src/modules/sri/anulaciones.repository';
 import { SriRepositoryService } from '../../src/modules/sri/services/sri-repository.service';
+import { SriSoapClient } from '../../src/modules/sri/services/sri-soap.client';
+import { XmlStorageService } from '../../src/modules/sri/services/xml-storage.service';
 import { SriController } from '../../src/modules/sri/sri.controller';
 import { SriService } from '../../src/modules/sri/sri.service';
 import { connectTestDatabase } from './connect';
@@ -133,7 +135,7 @@ describe('Acceso a la anulación de comprobantes', () => {
     ] as const) {
       await db.query(
         `INSERT INTO comprobantes (emisor_id, punto_emision_id, tipo_comprobante, ambiente, secuencial, clave_acceso, fecha_emision, estado, receptor_identificacion)
-         VALUES ($1, $1, '04', '1', '000000001', $2, CURRENT_DATE, 'AUTORIZADO', '1710034065')`,
+         VALUES ($1, $1, '04', '1', '000000001', $2, CURRENT_DATE, 'PENDIENTE', '1710034065')`,
         [id(emisor), CLAVES[key]],
       );
       await db.query(
@@ -229,7 +231,7 @@ describe('Acceso a la anulación de comprobantes', () => {
   );
 
   it('el emisor y SUPERADMIN pueden anular un comprobante no autorizado', async () => {
-    await db.query(`UPDATE comprobantes SET estado = 'PENDIENTE'`);
+    await db.query('DELETE FROM anulacion_solicitudes');
     await http()
       .patch(`/sri/comprobantes/${CLAVES.a}/anular`)
       .set('x-user', 'a')
@@ -239,8 +241,11 @@ describe('Acceso a la anulación de comprobantes', () => {
       .set('x-user', 'root')
       .expect(200);
 
+    const { rows } = await db.query<{ clave_acceso: string; estado: string }>(
+      'SELECT clave_acceso, estado FROM comprobantes',
+    );
     const porClave = Object.fromEntries(
-      (await estado()).map((row) => [row.clave_acceso, row.estado]),
+      rows.map((row) => [row.clave_acceso, row.estado]),
     );
     expect(porClave).toEqual({
       [CLAVES.a]: 'ANULADO',
@@ -384,7 +389,7 @@ describe('Acceso a la anulación de comprobantes', () => {
     expect((await solicitudesDe(CLAVES.a)).map((s) => s.estado)).toEqual([
       'EXPIRADA',
     ]);
-    expect((await comprobanteDe(CLAVES.a)).estado).toBe('AUTORIZADO');
+    expect((await comprobanteDe(CLAVES.a)).estado).toBe('PENDIENTE');
   });
 
   /** Hace fallar toda escritura `momento` mientras corre `accion`. */
@@ -458,5 +463,239 @@ describe('Acceso a la anulación de comprobantes', () => {
     await consultar('a', SOLICITUDES.b).expect(400);
     await responder('a', SOLICITUDES.b).expect(400);
     await consultar('b', SOLICITUDES.b).expect(200);
+  });
+
+  describe('con una solicitud pendiente', () => {
+    const anular = (who = 'a') =>
+      http().patch(`/sri/comprobantes/${CLAVES.a}/anular`).set('x-user', who);
+    const solicitar = () =>
+      http()
+        .post(`/sri/comprobantes/${CLAVES.a}/solicitud-anulacion`)
+        .set('x-user', 'a')
+        .send({ motivo: 'x' });
+    const reintentar = () =>
+      http()
+        .post(`/sri/comprobantes/${CLAVES.a}/reintentar`)
+        .set('x-user', 'a');
+    const mensaje = (res: request.Response) =>
+      (res.body as { message: string }).message;
+    const estados = async () => ({
+      comprobante: (await comprobanteDe(CLAVES.a)).estado,
+      solicitudes: (await solicitudesDe(CLAVES.a)).map((s) => s.estado),
+    });
+
+    /** El SRI responde `estado`; `durante` corre mientras se espera. */
+    const sriResponde = (estado: string, durante?: () => Promise<unknown>) => {
+      const enviar = jest.fn(async () => {
+        await durante?.();
+        return { success: estado === 'AUTORIZADO', estado, mensajes: [] };
+      });
+      const consultar = jest.fn(async () => {
+        await durante?.();
+        return { autorizaciones: { autorizacion: { estado } } };
+      });
+      Object.assign(app.get(SriSoapClient), {
+        enviarYAutorizar: enviar,
+        autorizarComprobante: consultar,
+      });
+      return enviar;
+    };
+
+    beforeEach(async () => {
+      Object.assign(app.get(XmlStorageService), { readXml: () => '<xml/>' });
+      await db.query(
+        `INSERT INTO comprobante_xmls (comprobante_id, xml_firmado_path)
+         SELECT id, 'firmado.xml' FROM comprobantes`,
+      );
+      await db.query(
+        `UPDATE comprobantes SET estado = 'ANULADO' WHERE clave_acceso <> $1`,
+        [CLAVES.a],
+      );
+    });
+
+    it('no se reintenta ni se anula directo, y nada cambia', async () => {
+      const enviar = sriResponde('AUTORIZADO');
+      const emit = emitidos();
+      const antes = await estado();
+      for (const res of [
+        await reintentar(),
+        await anular(),
+        await anular('root'),
+      ]) {
+        expect(res.status).toBe(400);
+        expect(mensaje(res)).toBe(
+          `El comprobante tiene una solicitud de anulación pendiente (ID: ${SOLICITUDES.a}). Respóndala antes de continuar.`,
+        );
+      }
+      expect(enviar).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+      expect(await estado()).toEqual(antes);
+    });
+
+    it('la sincronización tampoco lo reenvía', async () => {
+      const enviar = sriResponde('AUTORIZADO');
+      Object.assign(app.get(SriSoapClient), {
+        autorizarComprobante: () => Promise.resolve({}),
+      });
+      const res = await http()
+        .post('/sri/sincronizar')
+        .set('x-user', 'root')
+        .send({ reintentar: true })
+        .expect(200);
+      expect(res.body).toMatchObject({ reintentados: 0, errores: 1 });
+      expect(enviar).not.toHaveBeenCalled();
+      expect((await estados()).comprobante).toBe('PENDIENTE');
+    });
+
+    it('una solicitud respondida permite reintentar', async () => {
+      sriResponde('AUTORIZADO');
+      await db.query(`UPDATE anulacion_solicitudes SET estado = 'RECHAZADA'`);
+      await reintentar().expect(200);
+      expect((await estados()).comprobante).toBe('AUTORIZADO');
+    });
+
+    it('una solicitud vencida no bloquea, y ya no se puede aceptar', async () => {
+      await db.query(
+        `UPDATE anulacion_solicitudes SET creado_at = now() - interval '40 days'`,
+      );
+      sriResponde('DEVUELTA');
+      await reintentar().expect(200);
+      await anular().expect(200);
+      await responder('a', SOLICITUDES.a).expect(400);
+      expect(await estados()).toEqual({
+        comprobante: 'ANULADO',
+        solicitudes: ['EXPIRADA'],
+      });
+    });
+
+    it.each(['reintento', 'sincronización'])(
+      'si el SRI autoriza por %s, la solicitud ya no se puede aceptar',
+      async (via) => {
+        await db.query('DELETE FROM anulacion_solicitudes');
+        let solicitud = '';
+        sriResponde('AUTORIZADO', async () => {
+          const res = await solicitar().expect(201);
+          solicitud = (res.body as { id: string }).id;
+        });
+        if (via === 'reintento') await reintentar().expect(200);
+        else
+          await http()
+            .post('/sri/sincronizar')
+            .set('x-user', 'root')
+            .send({})
+            .expect(200);
+
+        const emit = emitidos();
+        const res = await responder('a', solicitud).expect(400);
+        expect(mensaje(res)).toBe(
+          'No se puede anular un comprobante AUTORIZADO. Emita una nota de crédito.',
+        );
+        expect(emit).not.toHaveBeenCalled();
+        expect(await estados()).toEqual({
+          comprobante: 'AUTORIZADO',
+          solicitudes: ['PENDIENTE'],
+        });
+
+        await http()
+          .post(`/sri/anulaciones/${solicitud}/responder`)
+          .set('x-user', 'a')
+          .send({ respuesta: 'RECHAZADA' })
+          .expect(200);
+        expect((await estados()).comprobante).toBe('AUTORIZADO');
+      },
+    );
+
+    it.each([
+      ['reintento', 'DEVUELTA', 'ANULADO'],
+      ['reintento', 'AUTORIZADO', 'AUTORIZADO'],
+      ['sincronización', 'RECHAZADO', 'ANULADO'],
+      ['sincronización', 'AUTORIZADO', 'AUTORIZADO'],
+    ])(
+      'anulado durante un %s que responde %s: queda %s',
+      async (via, respuesta, final) => {
+        await db.query('DELETE FROM anulacion_solicitudes');
+        const emit = emitidos();
+        sriResponde(respuesta, () => anular().expect(200));
+        if (via === 'reintento') {
+          const res = await reintentar().expect(200);
+          expect((res.body as { estado: string }).estado).toBe(final);
+        } else {
+          await http()
+            .post('/sri/sincronizar')
+            .set('x-user', 'root')
+            .send({})
+            .expect(200);
+        }
+        expect((await estados()).comprobante).toBe(final);
+        expect(emit.mock.calls.map(([evento]) => evento)).toEqual(
+          via === 'sincronización' && final === 'AUTORIZADO'
+            ? ['comprobante.anulado', 'comprobante.autorizado']
+            : ['comprobante.anulado'],
+        );
+      },
+    );
+
+    it('anular directo contra solicitar a la vez: solo una vale', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        await db.query('DELETE FROM anulacion_solicitudes');
+        await db.query(
+          `UPDATE comprobantes SET estado = 'PENDIENTE' WHERE clave_acceso = $1`,
+          [CLAVES.a],
+        );
+        const emit = emitidos();
+        const res = await Promise.all([
+          anular(),
+          solicitar(),
+          anular(),
+          solicitar(),
+        ]);
+        expect(res.filter((r) => r.status < 300)).toHaveLength(1);
+        expect(res.filter((r) => r.status === 400)).toHaveLength(3);
+        const final = await estados();
+        expect([
+          { comprobante: 'ANULADO', solicitudes: [] },
+          { comprobante: 'PENDIENTE', solicitudes: ['PENDIENTE'] },
+        ]).toContainEqual(final);
+        expect(emit).toHaveBeenCalledTimes(
+          final.comprobante === 'ANULADO' ? 1 : 0,
+        );
+      }
+    });
+
+    it('aceptar informa el estado que tenía el comprobante', async () => {
+      const emit = emitidos();
+      await responder('a', SOLICITUDES.a).expect(200);
+      expect(emit.mock.calls).toEqual([
+        [
+          'comprobante.anulado',
+          {
+            claveAcceso: CLAVES.a,
+            tipoComprobante: '04',
+            estadoAnterior: 'PENDIENTE',
+          },
+        ],
+      ]);
+    });
+  });
+
+  it('cada usuario lista solo lo suyo; sin tenant, nada', async () => {
+    const claves = async (who: string) => {
+      const res = await http()
+        .get('/sri/comprobantes')
+        .set('x-user', who)
+        .expect(200);
+      const body = res.body as {
+        data: { claveAcceso: string }[];
+        meta: unknown;
+      };
+      return { claves: body.data.map((c) => c.claveAcceso).sort(), body };
+    };
+    expect((await claves('a')).claves).toEqual([CLAVES.a]);
+    expect((await claves('b')).claves).toEqual([CLAVES.b]);
+    expect((await claves('root')).claves).toEqual(Object.values(CLAVES).sort());
+    expect((await claves('none')).body).toEqual({
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    });
   });
 });

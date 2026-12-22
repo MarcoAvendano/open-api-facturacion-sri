@@ -31,6 +31,9 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S25: T9 moves every write. A comprobante and its details are stored all or nothing in one transaction through `tx`. Its sequential is reserved earlier, in its own transaction, because the number is sent to the SRI: a failed save leaves a gap. Under concurrency sequentials stay unique and are assigned without skipping. Bulk inserts keep writing NULL, not the column default, for a field that is missing in only some rows. No `PoolClient` remains in `src/modules/sri`.
 - S26: One cancellation request takes one answer: with simultaneous answers exactly one succeeds, the others get the same 400 as an already answered request, and the request and the comprobante never contradict each other.
 - S27: Invalid ids on `/sri/anulaciones/:id` answer 400 without PostgreSQL text.
+- S28: A user who is not SUPERADMIN and has no tenant lists comprobantes without `rucEmisor` and gets an empty page.
+- S29: While a comprobante has a pending, unexpired cancellation request, retrying it (also through the sync) and cancelling it directly answer 400 and change nothing. A request cannot be accepted once the comprobante is `AUTORIZADO`; it can be rejected. If the comprobante is cancelled while the SRI is answering, only an authorization replaces the cancellation. No transaction stays open during a call to the SRI.
+- S30: The RIDE prints the stored subtotal of each line.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -51,6 +54,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T7c (S23) Repair the emission specs. Worker.
 - [x] T8 (S24) (S5) `sri` reads.
 - [x] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
+- [x] T9b (S28-S30) Tenantless listing, pending cancellation requests and RIDE line subtotal.
 - [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
 ## Log
@@ -107,3 +111,5 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L50 Native review of T7b+T7c (`cfaeaa2..5ed2ea4`), T8 (`5ed2ea4..8530c2b`) and T9 (`8530c2b..0540714`): all approved. The two tests they asked for were added.
 - L51 Independent verification of T8+T9 (`0540714`): no blockers; 390 emission scenarios with 0 differences, 240 mixed emissions on pools of 1, 2 and 10 with no duplicates or deadlocks. It corrected the wording of S25.
 - L52 Existing problems it found, not changed, pending a user decision: (a) retrying a comprobante, and probably the sync, ignores a pending cancellation request, so the comprobante can be authorized and then cancelled when the request is accepted; (b) a direct cancellation ignores a pending request even one after the other, which can end `ANULADO` with the request `RECHAZADA`; (c) the "Redis" cache lives in process memory, because `redis-cache.module.ts` passes `store` and the installed library reads `stores`, so instances do not share it; (d) detail lines are read ordered by random id instead of `orden`; (e) `limit=2.5` answers 500.
+- L53 User: "corrije 1,2, y 3 ahora antes de t10" (1: the listing without tenant of L44; 2: retry and direct cancellation blocked while a request is pending, L52 a-b; 3: the RIDE line subtotal of L44).
+- L54 T9b: the event of an accepted request now carries the real previous state (it always said `AUTORIZADO`, L49). Known limit: if a cancellation is confirmed while the SRI is authorizing the same comprobante, it ends `AUTORIZADO`, which is the state at the SRI, and an accepted request stays `ACEPTADA`; avoiding it needs a lock held for minutes on a pool of 10. Found, not changed: `POST /sri/sincronizar` validates `rucEmisor` but does not filter by it, so it processes and returns comprobantes of every tenant.

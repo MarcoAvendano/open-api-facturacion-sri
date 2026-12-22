@@ -23,12 +23,15 @@ export class AnulacionesRepository {
     return row;
   }
 
-  async findPendiente(
+  async findPendientes(
     claveAcceso: string,
-    tx: OrmTx,
-  ): Promise<{ id: string } | undefined> {
-    const [row] = await tx
-      .select({ id: anulacion_solicitudes.id })
+    tx?: OrmTx,
+  ): Promise<Pick<AnulacionSolicitudesSelect, 'id' | 'creado_at'>[]> {
+    return (tx ?? this.db.orm)
+      .select({
+        id: anulacion_solicitudes.id,
+        creado_at: anulacion_solicitudes.creado_at,
+      })
       .from(anulacion_solicitudes)
       .where(
         and(
@@ -36,7 +39,6 @@ export class AnulacionesRepository {
           eq(anulacion_solicitudes.estado, 'PENDIENTE'),
         ),
       );
-    return row;
   }
 
   async create(
