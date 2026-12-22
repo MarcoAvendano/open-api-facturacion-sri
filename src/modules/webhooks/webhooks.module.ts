@@ -1,6 +1,7 @@
 import { Module, Global } from '@nestjs/common';
 import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
+import { WebhooksRepository } from './webhooks.repository';
 import { WebhookProcessor } from './webhook.processor';
 import { DatabaseModule } from '../../database/database.module';
 import { EmisoresModule } from '../emisores/emisores.module';
@@ -9,7 +10,7 @@ import { EmisoresModule } from '../emisores/emisores.module';
 @Module({
   imports: [DatabaseModule, EmisoresModule],
   controllers: [WebhooksController],
-  providers: [WebhooksService, WebhookProcessor],
+  providers: [WebhooksService, WebhooksRepository, WebhookProcessor],
   exports: [WebhooksService],
 })
 export class WebhooksModule {}

@@ -2,12 +2,12 @@ import { Test } from '@nestjs/testing';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { WebhooksService } from './webhooks.service';
-import { DatabaseService } from '../../database/database.service';
+import { WebhooksRepository } from './webhooks.repository';
 import { CreateWebhookDto, UpdateWebhookDto } from './dto';
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
-  let db: jest.Mocked<DatabaseService>;
+  let repository: Record<keyof WebhooksRepository, jest.Mock>;
   let webhookQueue: { add: jest.Mock };
 
   const mockWebhookRow = {
@@ -46,10 +46,16 @@ describe('WebhooksService', () => {
       providers: [
         WebhooksService,
         {
-          provide: DatabaseService,
+          provide: WebhooksRepository,
           useValue: {
-            query: jest.fn(),
-            queryOne: jest.fn(),
+            findMany: jest.fn(),
+            findManyByTenant: jest.fn(),
+            findById: jest.fn(),
+            findSubscribed: jest.fn(),
+            create: jest.fn(),
+            update: jest.fn(),
+            countLogs: jest.fn(),
+            findLogs: jest.fn(),
           },
         },
         {
@@ -60,7 +66,7 @@ describe('WebhooksService', () => {
     }).compile();
 
     service = module.get(WebhooksService);
-    db = module.get(DatabaseService);
+    repository = module.get(WebhooksRepository);
   });
 
   // ─── Event Listeners ───────────────────────────────────────────────────
@@ -99,29 +105,23 @@ describe('WebhooksService', () => {
 
   describe('findAll', () => {
     it('debe listar todos los webhooks sin filtro de emisor', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findMany.mockResolvedValue([mockWebhookRow] as any);
 
       const result = await service.findAll();
 
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('wh-uuid-1');
       expect(result[0].nombre).toBe('Mi Webhook');
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('FROM webhook_configs'),
-        [],
-      );
+      expect(repository.findMany).toHaveBeenCalledWith(undefined);
     });
 
     it('debe filtrar por emisorId cuando se proporciona', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findMany.mockResolvedValue([mockWebhookRow] as any);
 
       const result = await service.findAll('emisor-uuid-1');
 
       expect(result).toHaveLength(1);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE emisor_id = $1'),
-        ['emisor-uuid-1'],
-      );
+      expect(repository.findMany).toHaveBeenCalledWith('emisor-uuid-1');
     });
   });
 
@@ -129,25 +129,25 @@ describe('WebhooksService', () => {
 
   describe('findAllByTenant', () => {
     it('debe listar webhooks filtrados por tenant', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findManyByTenant.mockResolvedValue([mockWebhookRow] as any);
 
       const result = await service.findAllByTenant('tenant-uuid-1');
 
       expect(result).toHaveLength(1);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE tenant_id = $1'),
-        ['tenant-uuid-1'],
+      expect(repository.findManyByTenant).toHaveBeenCalledWith(
+        'tenant-uuid-1',
+        undefined,
       );
     });
 
     it('debe filtrar por tenant y emisor cuando ambos se proporcionan', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findManyByTenant.mockResolvedValue([mockWebhookRow] as any);
 
       await service.findAllByTenant('tenant-uuid-1', 'emisor-uuid-1');
 
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('AND emisor_id = $2'),
-        ['tenant-uuid-1', 'emisor-uuid-1'],
+      expect(repository.findManyByTenant).toHaveBeenCalledWith(
+        'tenant-uuid-1',
+        'emisor-uuid-1',
       );
     });
   });
@@ -156,7 +156,7 @@ describe('WebhooksService', () => {
 
   describe('findOne', () => {
     it('debe retornar un webhook por ID', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.findOne('wh-uuid-1');
 
@@ -165,7 +165,7 @@ describe('WebhooksService', () => {
     });
 
     it('debe lanzar NotFoundException si el webhook no existe', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findById.mockResolvedValue(undefined);
 
       await expect(service.findOne('non-existent')).rejects.toThrow(
         NotFoundException,
@@ -183,43 +183,46 @@ describe('WebhooksService', () => {
     };
 
     it('debe crear un webhook y retornar con secreto visible', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.create.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.create(dto, 'tenant-uuid-1');
 
       expect(result.id).toBe('wh-uuid-1');
       expect(result.secreto).toMatch(/^whsec_[a-f0-9]+$/);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO webhook_configs'),
-        expect.arrayContaining([
-          'Nuevo Webhook',
-          'https://example.com/hook',
-          ['comprobante.autorizado'],
-        ]),
-      );
+      expect(repository.create).toHaveBeenCalledWith({
+        nombre: 'Nuevo Webhook',
+        url: 'https://example.com/hook',
+        eventos: ['comprobante.autorizado'],
+        emisor_id: null,
+        secreto: result.secreto,
+        reintentos_max: 3,
+        tenant_id: 'tenant-uuid-1',
+      });
     });
 
     it('debe usar reintentosMax por defecto 3 si no se especifica', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.create.mockResolvedValue(mockWebhookRow as any);
 
       await service.create(dto);
 
-      const callArgs = db.query.mock.calls[0][1] as any[];
-      expect(callArgs).toContain(3);
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ reintentos_max: 3 }),
+      );
     });
 
     it('debe usar reintentosMax del DTO si se especifica', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.create.mockResolvedValue(mockWebhookRow as any);
 
       const dtoWithRetries = { ...dto, reintentosMax: 5 };
       await service.create(dtoWithRetries);
 
-      const callArgs = db.query.mock.calls[0][1] as any[];
-      expect(callArgs).toContain(5);
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ reintentos_max: 5 }),
+      );
     });
 
     it('debe enmascarar el secreto en mapToResponse pero retornarlo visible en create', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.create.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.create(dto);
 
@@ -238,31 +241,27 @@ describe('WebhooksService', () => {
     };
 
     it('debe actualizar campos proporcionados', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({
-          rows: [{ ...mockWebhookRow, nombre: 'Webhook Actualizado' }],
-        } as any); // UPDATE
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.update.mockResolvedValue({
+        ...mockWebhookRow,
+        nombre: 'Webhook Actualizado',
+      } as any);
 
       const result = await service.update('wh-uuid-1', dto);
 
       expect(result.nombre).toBe('Webhook Actualizado');
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE webhook_configs SET'),
-        expect.arrayContaining([
-          'Webhook Actualizado',
-          'https://example.com/updated',
-          'wh-uuid-1',
-        ]),
-      );
+      expect(repository.update).toHaveBeenCalledWith('wh-uuid-1', {
+        nombre: 'Webhook Actualizado',
+        url: 'https://example.com/updated',
+      });
     });
 
     it('debe actualizar solo activo', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({
-          rows: [{ ...mockWebhookRow, activo: false }],
-        } as any); // UPDATE
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.update.mockResolvedValue({
+        ...mockWebhookRow,
+        activo: false,
+      } as any);
 
       const result = await service.update('wh-uuid-1', { activo: false });
 
@@ -270,20 +269,18 @@ describe('WebhooksService', () => {
     });
 
     it('debe retornar findOne sin UPDATE si no hay campos para actualizar', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.update('wh-uuid-1', {});
 
       expect(result.id).toBe('wh-uuid-1');
       // Se llama a findOne dos veces (validación inicial + retorno sin UPDATE), no se ejecuta UPDATE
-      expect(db.query).toHaveBeenCalledTimes(2);
-      // Ninguna llamada debe contener UPDATE
-      const allCalls = db.query.mock.calls.map((c) => c[0]);
-      expect(allCalls.some((q) => q.includes('UPDATE'))).toBe(false);
+      expect(repository.findById).toHaveBeenCalledTimes(2);
+      expect(repository.update).not.toHaveBeenCalled();
     });
 
     it('debe lanzar NotFoundException si el webhook no existe', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findById.mockResolvedValue(undefined);
 
       await expect(service.update('non-existent', dto)).rejects.toThrow(
         NotFoundException,
@@ -295,24 +292,24 @@ describe('WebhooksService', () => {
 
   describe('delete', () => {
     it('debe inactivar un webhook activo (soft delete)', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({
-          rows: [{ ...mockWebhookRow, activo: false }],
-        } as any); // UPDATE
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.update.mockResolvedValue({
+        ...mockWebhookRow,
+        activo: false,
+      } as any);
 
       const result = await service.delete('wh-uuid-1');
 
       expect(result.activo).toBe(false);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('SET activo = false'),
-        ['wh-uuid-1'],
-      );
+      expect(repository.update).toHaveBeenCalledWith('wh-uuid-1', {
+        activo: false,
+      });
     });
 
     it('debe lanzar BadRequestException si el webhook ya está inactivo', async () => {
-      db.query.mockResolvedValue({
-        rows: [{ ...mockWebhookRow, activo: false }],
+      repository.findById.mockResolvedValue({
+        ...mockWebhookRow,
+        activo: false,
       } as any);
 
       await expect(service.delete('wh-uuid-1')).rejects.toThrow(
@@ -321,7 +318,7 @@ describe('WebhooksService', () => {
     });
 
     it('debe lanzar NotFoundException si el webhook no existe', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findById.mockResolvedValue(undefined);
 
       await expect(service.delete('non-existent')).rejects.toThrow(
         NotFoundException,
@@ -333,21 +330,19 @@ describe('WebhooksService', () => {
 
   describe('regenerateSecret', () => {
     it('debe regenerar el secreto y retornarlo visible', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any); // UPDATE
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.update.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.regenerateSecret('wh-uuid-1');
 
       expect(result.secreto).toMatch(/^whsec_[a-f0-9]+$/);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('SET secreto = $1'),
-        expect.arrayContaining([expect.stringMatching(/^whsec_/), 'wh-uuid-1']),
-      );
+      expect(repository.update).toHaveBeenCalledWith('wh-uuid-1', {
+        secreto: result.secreto,
+      });
     });
 
     it('debe lanzar NotFoundException si el webhook no existe', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findById.mockResolvedValue(undefined);
 
       await expect(service.regenerateSecret('non-existent')).rejects.toThrow(
         NotFoundException,
@@ -359,10 +354,9 @@ describe('WebhooksService', () => {
 
   describe('getLogs', () => {
     it('debe retornar logs paginados', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({ rows: [{ count: '25' }] } as any) // COUNT
-        .mockResolvedValueOnce({ rows: [mockLogRow] } as any); // data
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.countLogs.mockResolvedValue(25);
+      repository.findLogs.mockResolvedValue([mockLogRow] as any);
 
       const result = await service.getLogs('wh-uuid-1', 1, 50);
 
@@ -374,23 +368,20 @@ describe('WebhooksService', () => {
     });
 
     it('debe limitar limit a 100 máximo', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any) // findOne
-        .mockResolvedValueOnce({ rows: [{ count: '0' }] } as any) // COUNT
-        .mockResolvedValueOnce({ rows: [] } as any); // data
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.countLogs.mockResolvedValue(0);
+      repository.findLogs.mockResolvedValue([]);
 
       await service.getLogs('wh-uuid-1', 1, 200);
 
       // Verificar que el LIMIT en la query usa 100, no 200
-      const dataCall = db.query.mock.calls[2];
-      expect(dataCall[1]).toContain(100);
+      expect(repository.findLogs).toHaveBeenCalledWith('wh-uuid-1', 100, 0);
     });
 
     it('debe calcular totalPages correctamente con múltiples páginas', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any)
-        .mockResolvedValueOnce({ rows: [{ count: '150' }] } as any)
-        .mockResolvedValueOnce({ rows: [] } as any);
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.countLogs.mockResolvedValue(150);
+      repository.findLogs.mockResolvedValue([]);
 
       const result = await service.getLogs('wh-uuid-1', 1, 50);
 
@@ -398,7 +389,7 @@ describe('WebhooksService', () => {
     });
 
     it('debe lanzar NotFoundException si el webhook no existe', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findById.mockResolvedValue(undefined);
 
       await expect(service.getLogs('non-existent')).rejects.toThrow(
         NotFoundException,
@@ -424,7 +415,7 @@ describe('WebhooksService', () => {
           reintentos_max: 5,
         },
       ];
-      db.query.mockResolvedValue({ rows: configs } as any);
+      repository.findSubscribed.mockResolvedValue(configs as any);
 
       await service.emit(
         'comprobante.autorizado',
@@ -448,16 +439,14 @@ describe('WebhooksService', () => {
     });
 
     it('debe usar attempts=5 por defecto si reintentos_max es null', async () => {
-      db.query.mockResolvedValue({
-        rows: [
-          {
-            id: 'wh-1',
-            url: 'https://a.com/hook',
-            secreto: 'sec1',
-            reintentos_max: null,
-          },
-        ],
-      } as any);
+      repository.findSubscribed.mockResolvedValue([
+        {
+          id: 'wh-1',
+          url: 'https://a.com/hook',
+          secreto: 'sec1',
+          reintentos_max: null,
+        },
+      ]);
 
       await service.emit('comprobante.rechazado', { claveAcceso: '456' });
 
@@ -469,7 +458,7 @@ describe('WebhooksService', () => {
     });
 
     it('no debe encolar nada si no hay webhooks suscritos', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findSubscribed.mockResolvedValue([]);
 
       await service.emit('comprobante.creado', { claveAcceso: '789' });
 
@@ -477,7 +466,7 @@ describe('WebhooksService', () => {
     });
 
     it('debe filtrar por emisorId cuando se proporciona', async () => {
-      db.query.mockResolvedValue({ rows: [] } as any);
+      repository.findSubscribed.mockResolvedValue([]);
 
       await service.emit(
         'comprobante.autorizado',
@@ -485,9 +474,10 @@ describe('WebhooksService', () => {
         'emisor-uuid-1',
       );
 
-      const queryCall = db.query.mock.calls[0];
-      expect(queryCall[0]).toContain('emisor_id IS NULL OR emisor_id = $2');
-      expect(queryCall[1]).toContain('emisor-uuid-1');
+      expect(repository.findSubscribed).toHaveBeenCalledWith(
+        'comprobante.autorizado',
+        'emisor-uuid-1',
+      );
     });
   });
 
@@ -495,7 +485,7 @@ describe('WebhooksService', () => {
 
   describe('maskSecret (indirecto)', () => {
     it('debe enmascarar el secreto en respuestas de findAll', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findMany.mockResolvedValue([mockWebhookRow] as any);
 
       const result = await service.findAll();
 
@@ -505,7 +495,7 @@ describe('WebhooksService', () => {
     });
 
     it('debe enmascarar el secreto en respuestas de findOne', async () => {
-      db.query.mockResolvedValue({ rows: [mockWebhookRow] } as any);
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
 
       const result = await service.findOne('wh-uuid-1');
 
@@ -515,10 +505,9 @@ describe('WebhooksService', () => {
 
   describe('mapLogToResponse (indirecto)', () => {
     it('debe mapear correctamente los campos de log', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [mockWebhookRow] } as any)
-        .mockResolvedValueOnce({ rows: [{ count: '1' }] } as any)
-        .mockResolvedValueOnce({ rows: [mockLogRow] } as any);
+      repository.findById.mockResolvedValue(mockWebhookRow as any);
+      repository.countLogs.mockResolvedValue(1);
+      repository.findLogs.mockResolvedValue([mockLogRow] as any);
 
       const result = await service.getLogs('wh-uuid-1');
 
