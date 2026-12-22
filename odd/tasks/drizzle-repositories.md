@@ -34,6 +34,9 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S28: A user who is not SUPERADMIN and has no tenant lists comprobantes without `rucEmisor` and gets an empty page.
 - S29: While a comprobante has a pending, unexpired cancellation request, retrying it (also through the sync) and cancelling it directly answer 400 and change nothing. A request cannot be accepted once the comprobante is `AUTORIZADO`; it can be rejected. While the SRI is answering, the comprobante can be cancelled or authorized by another call: only an authorization replaces either state. No transaction stays open during a call to the SRI.
 - S30: The RIDE prints the stored subtotal of each line.
+- S31: `DatabaseService` keeps only the lifecycle, `orm`, `transaction((tx) => ...)` and what they need. `query`, `queryOne`, `queryAll`, `getClient`, `insert`, `update` and `sanitizeIdentifier` are gone, and no `PoolClient` reaches a caller. The connection handling of `transaction` (L41 onwards: lost connections, failed BEGIN and ROLLBACK), the 503 without a pool, slow-query logging and native error messages stay the same.
+- S32: The database health check answers the same bodies and statuses as before, up and down.
+- S33: ESLint fails on any import of `pg` outside `src/database/`, and on `drizzle-orm/node-postgres` too, in `src/`. Database tests in `test/db/` may use `pg`.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -55,7 +58,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T8 (S24) (S5) `sri` reads.
 - [x] T9 (S25-S27) (S6) `sri` writes and loose SQL in its services.
 - [x] T9b (S28-S30) Tenantless listing, pending cancellation requests and RIDE line subtotal.
-- [ ] T10 Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
+- [ ] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 
 ## Log
 
