@@ -353,4 +353,28 @@ describe('EmisoresRepository', () => {
       ),
     ).rejects.toMatchObject(rejected);
   });
+
+  it('un tenant vacío falla en PostgreSQL, no se ignora', async () => {
+    const vacio = { code: '22P02' };
+    await expect(
+      repository.findPageByTenant('', { limit: 10, estado: 'ACTIVO' }),
+    ).rejects.toMatchObject(vacio);
+    await expect(repository.findActivosByTenant('')).rejects.toMatchObject(
+      vacio,
+    );
+  });
+
+  it('sin RUC no vincula ningún certificado', async () => {
+    const before = await filas();
+    for (const ruc of [undefined, null, '']) {
+      await repository.linkCertificadoByRuc(ruc as unknown as string, {
+        certificado_nombre: 'firma',
+        certificado_password_encrypted: 'iv:cifrado',
+        certificado_valido_hasta: venceEl,
+        certificado_sujeto: 'CN=X',
+        certificado_p12: p12,
+      });
+    }
+    expect(await filas()).toEqual(before);
+  });
 });
