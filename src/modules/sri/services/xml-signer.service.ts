@@ -8,14 +8,9 @@ import { Crypto } from '@peculiar/webcrypto';
 import * as xadesjs from 'xadesjs';
 import * as xmlCore from 'xml-core';
 import { DOMParser, XMLSerializer } from 'xmldom';
-import { DatabaseService } from '../../../database';
+import { EmisoresRepository } from '../../emisores/emisores.repository';
 import { EncryptionService } from '../../../common/services/encryption.service';
 import { STORAGE_PATHS } from '../../../common/utils/storage-paths';
-
-interface EmisorCertificado {
-  certificado_nombre: string;
-  certificado_password_encrypted: string;
-}
 
 /**
  * Servicio para firmar documentos XML con firma digital XAdES-BES
@@ -42,7 +37,7 @@ export class XmlSignerService implements OnModuleInit {
 
   constructor(
     private configService: ConfigService,
-    private db: DatabaseService,
+    private emisoresRepository: EmisoresRepository,
     private encryptionService: EncryptionService,
   ) {
     this.crypto = new Crypto();
@@ -303,12 +298,8 @@ export class XmlSignerService implements OnModuleInit {
     this.logger.log(`Cargando certificado desde BD para emisor RUC: ${ruc}`);
 
     // Get certificate info from database
-    const emisor = await this.db.queryOne<EmisorCertificado>(
-      `SELECT certificado_nombre, certificado_password_encrypted 
-       FROM emisores 
-       WHERE ruc = $1 AND estado = 'ACTIVO'`,
-      [ruc],
-    );
+    const emisor =
+      await this.emisoresRepository.findCertificadoActivoByRuc(ruc);
 
     if (
       !emisor ||

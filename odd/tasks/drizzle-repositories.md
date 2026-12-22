@@ -23,8 +23,8 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T3 (S1, S3, S7) `auth` repository, the template. Inline. Pause here for validation.
 - [x] T3b (S8) `<Tabla>Select`, `<Tabla>Insert`, `<Tabla>Update` types for the 30 tables. Inline.
 - [x] T4 `tenants` and `catalogos` (admin and validator).
-- [ ] T5 `webhooks` and `audit`.
-- [ ] T6 `emisores`, `certificate`, `xml-signer`.
+- [x] T5 `webhooks` and `audit`.
+- [x] T6 `emisores`, `certificate`, `xml-signer`.
 - [ ] T7 (S6) `puntos-emision`.
 - [ ] T8 (S5) `sri` reads.
 - [ ] T9 (S6) `sri` writes and loose SQL in its services.
@@ -48,3 +48,6 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L14 Native review of T3b+T4 (`e7878e5..f09d354`): approved; its findings (null timestamps dropped from the JSON, an ordering test that did not check order) are fixed in the follow-up commit.
 - L15 `test:db` files shared one database, so results depended on file order. Each file now runs on its own copy (`test/db/isolate.ts`); every file also passes alone.
 - L16 (user, asked whether to pause per module or do webhooks, audit, emisores and certificate in a row, stopping before puntos-emision): "haslos seguidos"
+- L17 T5 (`ebaa542`) and T6: equivalence 165 cases each, 0 differences; `test:db` 56/56 in random order; unit suites match L3; the full app boots. Not run: certificate endpoints and signer cache against real files, because the safety policy does not allow certificate files; that file handling code is unchanged and its queries are covered.
+- L18 Drizzle traps found: `.limit()` drops negative values (use `pgInput`), and jsonb columns parse string values twice (select them through `sql<unknown>`).
+- L19 Existing security problems, kept as they were and pending a user decision: (a) `findSubscribed` has no tenant condition, so webhooks without an emisor receive every tenant's events; (b) deleting a certificate clears it for every emisor with that file name, in any tenant; (c) linking a certificate updates every tenant's emisor with that RUC; (d) the certificate list shows other tenants' RUC and name; (e) deleting a certificate leaves it in the signer cache for up to 1 h.

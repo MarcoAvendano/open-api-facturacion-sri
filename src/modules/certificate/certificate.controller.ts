@@ -36,7 +36,7 @@ import {
   STORAGE_PATHS,
   sanitizeFilename,
 } from '../../common/utils/storage-paths';
-import { DatabaseService } from '../../database';
+import { EmisoresRepository } from '../emisores/emisores.repository';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { XmlSignerService } from '../sri/services/xml-signer.service';
 import { EmisoresService } from '../emisores/emisores.service';
@@ -51,7 +51,7 @@ export class CertificateController {
 
   constructor(
     private readonly certificateService: CertificateService,
-    private readonly db: DatabaseService,
+    private readonly emisoresRepository: EmisoresRepository,
     private readonly encryptionService: EncryptionService,
     private readonly xmlSignerService: XmlSignerService,
     private readonly emisoresService: EmisoresService,
@@ -84,15 +84,8 @@ export class CertificateController {
     // Enriquecer con info de emisor vinculado desde la BD
     const certsWithEmisor = await Promise.all(
       result.certificates.map(async (cert) => {
-        const emisor = await this.db.queryOne<{
-          ruc: string;
-          razon_social: string;
-          certificado_valido_hasta: Date | null;
-          certificado_sujeto: string | null;
-        }>(
-          `SELECT ruc, razon_social, certificado_valido_hasta, certificado_sujeto
-           FROM emisores WHERE certificado_nombre = $1 LIMIT 1`,
-          [cert.name],
+        const emisor = await this.emisoresRepository.findResumenByCertificado(
+          cert.name,
         );
         return {
           ...cert,
@@ -138,35 +131,21 @@ export class CertificateController {
     }
 
     if (user.rol !== UserRole.SUPERADMIN) {
-      const owner = await this.db.queryOne<{ tenant_id: string | null }>(
-        `SELECT tenant_id FROM emisores WHERE certificado_nombre = $1 LIMIT 1`,
-        [fileName],
-      );
+      const owner =
+        await this.emisoresRepository.findTenantByCertificado(fileName);
       if (!owner || !owner.tenant_id || owner.tenant_id !== user.tenantId) {
         throw new NotFoundException(`El certificado ${fileName} no existe`);
       }
     }
 
     // Limpiar datos del certificado en la tabla emisores
-    const cleanResult = await this.db.query(
-      `UPDATE emisores SET
-        certificado_p12 = NULL,
-        certificado_password = NULL,
-        certificado_password_encrypted = NULL,
-        certificado_valido_hasta = NULL,
-        certificado_sujeto = NULL,
-        certificado_nombre = NULL,
-        certificado_updated_at = NULL,
-        updated_at = NOW()
-       WHERE certificado_nombre = $1
-       RETURNING id, ruc`,
-      [fileName],
-    );
+    const limpiados =
+      await this.emisoresRepository.clearCertificadoByNombre(fileName);
 
     // Eliminar archivo físico
     this.certificateService.deleteCertificate(fileName);
 
-    const emisoresLimpiados = cleanResult.rows.length;
+    const emisoresLimpiados = limpiados.length;
     this.logger.log(
       `Certificado ${fileName} eliminado. Emisores actualizados: ${emisoresLimpiados}`,
     );
@@ -181,7 +160,7 @@ export class CertificateController {
       data: {
         message: `Certificado ${fileName} eliminado correctamente`,
         emisoresActualizados: emisoresLimpiados,
-        emisores: cleanResult.rows,
+        emisores: limpiados,
       },
     };
   }
@@ -390,10 +369,7 @@ export class CertificateController {
   ): Promise<{ success: boolean; message: string }> {
     try {
       // Check if emisor exists
-      const emisor = await this.db.queryOne<any>(
-        'SELECT id FROM emisores WHERE ruc = $1',
-        [ruc],
-      );
+      const emisor = await this.emisoresRepository.findIdByRuc(ruc);
 
       if (!emisor) {
         return { success: false, message: `No existe emisor con RUC ${ruc}` };
@@ -403,17 +379,13 @@ export class CertificateController {
       const encryptedPassword = await this.encryptPassword(password);
 
       // Update emisor with certificate info including the binary P12
-      await this.db.query(
-        `UPDATE emisores SET 
-          certificado_nombre = $1,
-          certificado_password_encrypted = $2,
-          certificado_valido_hasta = $3,
-          certificado_sujeto = $4,
-          certificado_p12 = $5,
-          certificado_updated_at = NOW()
-        WHERE ruc = $6`,
-        [fileName, encryptedPassword, expiryDate, subject, p12Buffer, ruc],
-      );
+      await this.emisoresRepository.linkCertificadoByRuc(ruc, {
+        certificado_nombre: fileName,
+        certificado_password_encrypted: encryptedPassword,
+        certificado_valido_hasta: expiryDate,
+        certificado_sujeto: subject,
+        certificado_p12: p12Buffer,
+      });
 
       // FIX P4: Invalidar caché del certificado en XmlSignerService
       // para forzar la carga del nuevo P12 en la próxima firma

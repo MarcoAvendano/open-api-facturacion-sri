@@ -5,7 +5,8 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import type { EmisoresUpdate } from '../../database/schema';
+import { EmisoresRepository, type EmisorPublico } from './emisores.repository';
 import {
   CreateEmisorDto,
   UpdateEmisorDto,
@@ -22,18 +23,8 @@ import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 export class EmisoresService {
   private readonly logger = new Logger(EmisoresService.name);
 
-  // Columnas SELECT extraídas como constante para evitar repetición
-  private static readonly EMISOR_COLUMNS = `
-    id, ruc, razon_social, nombre_comercial, direccion_matriz,
-    obligado_contabilidad, contribuyente_especial, agente_retencion,
-    contribuyente_rimpe, ambiente, estado, tenant_id,
-    certificado_p12 IS NOT NULL as tiene_certificado,
-    certificado_valido_hasta, certificado_sujeto,
-    created_at, updated_at
-  `;
-
   constructor(
-    private readonly db: DatabaseService,
+    private readonly repository: EmisoresRepository,
     private readonly encryptionService: EncryptionService,
   ) {}
 
@@ -78,37 +69,24 @@ export class EmisoresService {
     const limit = query.limit ?? 20;
     const cursor = query.cursor;
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
     // Default to ACTIVO state filter to avoid leakage of inactives by default
-    const estado = query.estado ?? EmisorEstado.ACTIVO;
-    conditions.push(`estado = $${params.push(estado)}`);
+    const rows = await this.repository.findPage({
+      estado: query.estado ?? EmisorEstado.ACTIVO,
+      tenantId: query.tenantId,
+      cursor,
+      limit: limit + 1,
+    });
 
-    if (query.tenantId) {
-      conditions.push(`tenant_id = $${params.push(query.tenantId)}`);
-    }
+    return this.toPage(rows, limit);
+  }
 
-    if (cursor) {
-      conditions.push(`id > $${params.push(cursor)}`);
-    }
-
-    const whereClause = conditions.length
-      ? `WHERE ${conditions.join(' AND ')}`
-      : '';
-
-    const result = await this.db.query(
-      `SELECT ${EmisoresService.EMISOR_COLUMNS}
-       FROM emisores
-       ${whereClause}
-       ORDER BY id ASC
-       LIMIT $${params.push(limit + 1)}`,
-      params,
-    );
-
-    const hasMore = result.rows.length > limit;
-    const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const nextCursor = hasMore ? (rows[rows.length - 1].id as string) : null;
+  private toPage(
+    result: EmisorPublico[],
+    limit: number,
+  ): PaginatedEmisoresResponseDto {
+    const hasMore = result.length > limit;
+    const rows = hasMore ? result.slice(0, limit) : result;
+    const nextCursor = hasMore ? rows[rows.length - 1].id : null;
 
     return {
       data: rows.map((row) => this.mapToResponse(row)),
@@ -127,37 +105,14 @@ export class EmisoresService {
     const limit = query.limit ?? 20;
     const cursor = query.cursor;
 
-    const conditions: string[] = [`tenant_id = $1`];
-    const params: unknown[] = [tenantId];
-
     // Default to ACTIVO state filter
-    const estado = query.estado ?? EmisorEstado.ACTIVO;
-    conditions.push(`estado = $${params.push(estado)}`);
+    const rows = await this.repository.findPageByTenant(tenantId, {
+      estado: query.estado ?? EmisorEstado.ACTIVO,
+      cursor,
+      limit: limit + 1,
+    });
 
-    if (cursor) {
-      conditions.push(`id > $${params.push(cursor)}`);
-    }
-
-    const whereClause = `WHERE ${conditions.join(' AND ')}`;
-
-    const result = await this.db.query(
-      `SELECT ${EmisoresService.EMISOR_COLUMNS}
-       FROM emisores
-       ${whereClause}
-       ORDER BY id ASC
-       LIMIT $${params.push(limit + 1)}`,
-      params,
-    );
-
-    const hasMore = result.rows.length > limit;
-    const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const nextCursor = hasMore ? (rows[rows.length - 1].id as string) : null;
-
-    return {
-      data: rows.map((row) => this.mapToResponse(row)),
-      nextCursor,
-      hasMore,
-    };
+    return this.toPage(rows, limit);
   }
 
   /**
@@ -183,18 +138,13 @@ export class EmisoresService {
   }
 
   async findOne(id: string): Promise<EmisorResponseDto> {
-    const result = await this.db.query(
-      `SELECT ${EmisoresService.EMISOR_COLUMNS}
-       FROM emisores
-       WHERE id = $1`,
-      [id],
-    );
+    const row = await this.repository.findById(id);
 
-    if (result.rows.length === 0) {
+    if (!row) {
       throw new NotFoundException(`Emisor con ID ${id} no encontrado`);
     }
 
-    return this.mapToResponse(result.rows[0]);
+    return this.mapToResponse(row);
   }
 
   /**
@@ -258,18 +208,13 @@ export class EmisoresService {
   }
 
   async findByRuc(ruc: string): Promise<EmisorResponseDto | null> {
-    const result = await this.db.query(
-      `SELECT ${EmisoresService.EMISOR_COLUMNS}
-       FROM emisores
-       WHERE ruc = $1`,
-      [ruc],
-    );
+    const row = await this.repository.findByRuc(ruc);
 
-    if (result.rows.length === 0) {
+    if (!row) {
       return null;
     }
 
-    return this.mapToResponse(result.rows[0]);
+    return this.mapToResponse(row);
   }
 
   /**
@@ -277,16 +222,9 @@ export class EmisoresService {
    * Retorna solo emisores activos.
    */
   async findByTenantId(tenantId: string): Promise<EmisorResponseDto[]> {
-    const result = await this.db.query(
-      `SELECT ${EmisoresService.EMISOR_COLUMNS}
-       FROM emisores
-       WHERE tenant_id = $1 AND estado = 'ACTIVO'`,
-      [tenantId],
-    );
+    const rows = await this.repository.findActivosByTenant(tenantId);
 
-    return result.rows.map((row: Record<string, unknown>) =>
-      this.mapToResponse(row),
-    );
+    return rows.map((row) => this.mapToResponse(row));
   }
 
   async create(dto: CreateEmisorDto): Promise<EmisorResponseDto> {
@@ -303,91 +241,52 @@ export class EmisoresService {
       );
     }
 
-    const result = await this.db.query(
-      `INSERT INTO emisores (
-        ruc, razon_social, nombre_comercial, direccion_matriz,
-        obligado_contabilidad, contribuyente_especial, agente_retencion,
-        contribuyente_rimpe, ambiente, estado, tenant_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      RETURNING id`,
-      [
-        dto.ruc,
-        dto.razonSocial,
-        dto.nombreComercial || null,
-        dto.direccionMatriz,
-        dto.obligadoContabilidad ?? false,
-        dto.contribuyenteEspecial || null,
-        dto.agenteRetencion || null,
-        dto.contribuyenteRimpe ?? false,
-        this.toAmbienteCodigo(dto.ambiente),
-        EmisorEstado.ACTIVO,
-        dto.tenantId || null,
-      ],
-    );
+    const created = await this.repository.create({
+      ruc: dto.ruc,
+      razon_social: dto.razonSocial,
+      nombre_comercial: dto.nombreComercial || null,
+      direccion_matriz: dto.direccionMatriz,
+      obligado_contabilidad: dto.obligadoContabilidad ?? false,
+      contribuyente_especial: dto.contribuyenteEspecial || null,
+      agente_retencion: dto.agenteRetencion || null,
+      contribuyente_rimpe: dto.contribuyenteRimpe ?? false,
+      ambiente: this.toAmbienteCodigo(dto.ambiente),
+      estado: EmisorEstado.ACTIVO,
+      tenant_id: dto.tenantId || null,
+    });
 
     this.logger.log(`Emisor creado: ${dto.ruc} - ${dto.razonSocial}`);
-    return this.findOne(result.rows[0].id);
+    return this.findOne(created.id);
   }
 
   async update(id: string, dto: UpdateEmisorDto): Promise<EmisorResponseDto> {
     // Verificar que existe
     await this.findOne(id);
 
-    const updates: string[] = [];
-    const values: unknown[] = [];
-    let paramIndex = 1;
-
-    if (dto.razonSocial !== undefined) {
-      updates.push(`razon_social = $${paramIndex++}`);
-      values.push(dto.razonSocial);
-    }
-    if (dto.nombreComercial !== undefined) {
-      updates.push(`nombre_comercial = $${paramIndex++}`);
-      values.push(dto.nombreComercial);
-    }
-    if (dto.direccionMatriz !== undefined) {
-      updates.push(`direccion_matriz = $${paramIndex++}`);
-      values.push(dto.direccionMatriz);
-    }
-    if (dto.obligadoContabilidad !== undefined) {
-      updates.push(`obligado_contabilidad = $${paramIndex++}`);
-      values.push(dto.obligadoContabilidad);
-    }
-    if (dto.contribuyenteEspecial !== undefined) {
-      updates.push(`contribuyente_especial = $${paramIndex++}`);
-      values.push(dto.contribuyenteEspecial);
-    }
-    if (dto.agenteRetencion !== undefined) {
-      updates.push(`agente_retencion = $${paramIndex++}`);
-      values.push(dto.agenteRetencion);
-    }
-    if (dto.contribuyenteRimpe !== undefined) {
-      updates.push(`contribuyente_rimpe = $${paramIndex++}`);
-      values.push(dto.contribuyenteRimpe);
-    }
-    if (dto.ambiente !== undefined) {
-      updates.push(`ambiente = $${paramIndex++}`);
-      values.push(this.toAmbienteCodigo(dto.ambiente));
-    }
-    if (dto.estado !== undefined) {
-      updates.push(`estado = $${paramIndex++}`);
+    const changes: EmisoresUpdate = {
+      razon_social: dto.razonSocial,
+      nombre_comercial: dto.nombreComercial,
+      direccion_matriz: dto.direccionMatriz,
+      obligado_contabilidad: dto.obligadoContabilidad,
+      contribuyente_especial: dto.contribuyenteEspecial,
+      agente_retencion: dto.agenteRetencion,
+      contribuyente_rimpe: dto.contribuyenteRimpe,
+      ambiente:
+        dto.ambiente === undefined
+          ? undefined
+          : this.toAmbienteCodigo(dto.ambiente),
       // El estado ya viene validado por @IsEnum en el DTO
-      values.push(this.toEstadoNormalizado(dto.estado));
-    }
+      estado:
+        dto.estado === undefined
+          ? undefined
+          : this.toEstadoNormalizado(dto.estado),
+    };
 
-    if (updates.length === 0) {
+    if (Object.values(changes).every((value) => value === undefined)) {
       return this.findOne(id);
     }
 
-    updates.push(`updated_at = NOW()`);
-    values.push(id);
-
-    const result = await this.db.query(
-      `UPDATE emisores SET ${updates.join(', ')}
-       WHERE id = $${paramIndex}
-       RETURNING id`,
-      values,
-    );
+    await this.repository.update(id, changes);
 
     this.logger.log(`Emisor actualizado: ${id}`);
     return this.findOne(id);
@@ -403,14 +302,7 @@ export class EmisoresService {
     }
 
     // Eliminación lógica: cambiar estado a inactivo
-    await this.db.query(
-      `UPDATE emisores SET
-        estado = 'INACTIVO',
-        updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [id],
-    );
+    await this.repository.update(id, { estado: 'INACTIVO' });
 
     this.logger.log(`Emisor inactivado: ${id}`);
     return this.findOne(id);
@@ -438,25 +330,13 @@ export class EmisoresService {
     }
 
     // Guardar el certificado
-    await this.db.query(
-      `UPDATE emisores SET
-        certificado_p12 = $1,
-        certificado_password_encrypted = $2,
-        certificado_password = NULL,
-        certificado_valido_hasta = $3,
-        certificado_sujeto = $4,
-        certificado_updated_at = NOW(),
-        updated_at = NOW()
-       WHERE id = $5
-       RETURNING id`,
-      [
-        file,
+    await this.repository.saveCertificado(id, {
+      certificado_p12: file,
+      certificado_password_encrypted:
         await this.encryptionService.encrypt(password),
-        certificateInfo.validoHasta,
-        certificateInfo.sujeto,
-        id,
-      ],
-    );
+      certificado_valido_hasta: certificateInfo.validoHasta,
+      certificado_sujeto: certificateInfo.sujeto,
+    });
 
     this.logger.log(`Certificado cargado para emisor: ${id}`);
     return this.findOne(id);
@@ -466,19 +346,7 @@ export class EmisoresService {
     // Verificar que existe
     await this.findOne(id);
 
-    await this.db.query(
-      `UPDATE emisores SET
-        certificado_p12 = NULL,
-        certificado_password = NULL,
-        certificado_password_encrypted = NULL,
-        certificado_valido_hasta = NULL,
-        certificado_sujeto = NULL,
-        certificado_updated_at = NULL,
-        updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [id],
-    );
+    await this.repository.clearCertificado(id);
 
     this.logger.log(`Certificado eliminado para emisor: ${id}`);
     return this.findOne(id);
@@ -511,13 +379,13 @@ export class EmisoresService {
     return { validoHasta, sujeto };
   }
 
-  private mapToResponse(row: Record<string, unknown>): EmisorResponseDto {
+  private mapToResponse(row: EmisorPublico): EmisorResponseDto {
     return {
-      id: row.id as string,
-      ruc: row.ruc as string,
-      razonSocial: row.razon_social as string,
+      id: row.id,
+      ruc: row.ruc,
+      razonSocial: row.razon_social,
       nombreComercial: row.nombre_comercial as string | undefined,
-      direccionMatriz: row.direccion_matriz as string,
+      direccionMatriz: row.direccion_matriz,
       obligadoContabilidad: row.obligado_contabilidad as boolean,
       contribuyenteEspecial: row.contribuyente_especial as string | undefined,
       agenteRetencion: row.agente_retencion as string | undefined,
@@ -525,13 +393,11 @@ export class EmisoresService {
       ambiente: row.ambiente as string,
       estado: row.estado as string,
       tenantId: row.tenant_id as string | undefined,
-      tieneCertificado: row.tiene_certificado as boolean,
-      certificadoValidoHasta: (
-        row.certificado_valido_hasta as Date
-      )?.toISOString(),
+      tieneCertificado: row.tiene_certificado,
+      certificadoValidoHasta: row.certificado_valido_hasta?.toISOString(),
       certificadoSujeto: row.certificado_sujeto as string | undefined,
-      createdAt: (row.created_at as Date)?.toISOString(),
-      updatedAt: (row.updated_at as Date)?.toISOString(),
+      createdAt: row.created_at?.toISOString() as string,
+      updatedAt: row.updated_at?.toISOString() as string,
     };
   }
 }
