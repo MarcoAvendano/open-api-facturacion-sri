@@ -8,6 +8,8 @@ import { ConfigService } from '@nestjs/config';
 import { SriController } from './sri.controller';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { EventOwnerService } from '../../common/events/event-owner.service';
+import { RideService } from './services/ride.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import {
   QueryComprobantesDto,
@@ -61,6 +63,17 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
             reintentarComprobante: jest.fn(),
             verificarEnSri: jest.fn(),
             sincronizarConSri: jest.fn(),
+          },
+        },
+        { provide: RideService, useValue: {} },
+        {
+          provide: EventOwnerService,
+          useValue: {
+            // Dueño del comprobante: el tenant de adminUser
+            resolve: jest.fn().mockResolvedValue({
+              emisorId: 'emisor-abc',
+              tenantId: adminUser.tenantId,
+            }),
           },
         },
         {
@@ -433,6 +446,18 @@ describe('SriController — Consultas (Multi-tenant + DTO)', () => {
       await expect(
         controller.anularComprobante(claveAcceso, adminUser),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('U-CTRL-ANU-05: otro tenant no anula aunque pase la validación del RUC', async () => {
+      emisoresService.validateRucAccess.mockResolvedValue(undefined as any);
+
+      await expect(
+        controller.anularComprobante(claveAcceso, {
+          ...adminUser,
+          tenantId: 'tenant-xyz',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(sriService.anularComprobante).not.toHaveBeenCalled();
     });
 
     it('U-CTRL-ANU-04: servicio lanza BadRequestException para AUTORIZADO', async () => {

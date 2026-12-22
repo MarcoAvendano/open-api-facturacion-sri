@@ -9,8 +9,8 @@ const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? value : undefined;
 
 /**
- * Determina de quién es un evento, para no entregarlo a otro tenant.
- * Sin certeza devuelve `undefined`: quien consume debe negar la entrega.
+ * Determina de quién es un evento o comprobante, para no exponerlo a otro
+ * tenant. Sin certeza devuelve `undefined`: quien consume debe negar el acceso.
  */
 @Injectable()
 export class EventOwnerService {

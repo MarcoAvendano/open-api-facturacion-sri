@@ -23,6 +23,7 @@ import {
 import { SriRepositoryService } from './services/sri-repository.service';
 import { XmlStorageService } from './services/xml-storage.service';
 import { EmisoresModule } from '../emisores/emisores.module';
+import { EventOwnerModule } from '../../common/events/event-owner.module';
 import { PdfModule } from '../pdf/pdf.module';
 import { TemplateModule } from '../template/template.module';
 import { SriEmisionProcessor } from './processors/sri-emision.processor';
@@ -32,6 +33,7 @@ import { RideService } from './services/ride.service';
   imports: [
     ConfigModule,
     EmisoresModule,
+    EventOwnerModule,
     PdfModule,
     TemplateModule,
     BullModule.registerQueue({ name: 'sri-emision' }),

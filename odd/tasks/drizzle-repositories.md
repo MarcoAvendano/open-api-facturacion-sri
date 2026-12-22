@@ -38,7 +38,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T6 `emisores`, `certificate`, `xml-signer`.
 - [x] T6b (S11-S13) Fix: tenant isolation of webhook and realtime events. Worker.
 - [x] T6c (S14-S17) Fix: certificate ownership, storage and signer cache. Worker.
-- [ ] T6d (S18, S19) Fix: cancellation and emisor creation access. Inline.
+- [x] T6d (S18, S19) Fix: cancellation and emisor creation access. Inline.
 - [ ] T6e (S20, S21) Fix: PDF ownership and signed links. Worker.
 - [ ] T7 (S6) `puntos-emision`.
 - [ ] T8 (S5) `sri` reads.
@@ -77,3 +77,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L28 Native review of the corrections (`d8135a9..0d71c47`): approved. Fixed after it: SSE order is kept per comprobante, so one stalled lookup no longer holds every tenant's events; a disk failure on upload answers 500 without the server path; a failed cleanup never hides the original error.
 - L29 Second independent verification (`0d71c47`): the blocker and every earlier finding fixed; S11-S17 met. Its two new defects (one stalled lookup holding all SSE events, disk failures exposing the path) were already fixed in `2ff3dcc`, which it did not verify; both have tests that fail without the fix. The flaky controller spec was the HTTP harness (one port per request): 2 failures in 100 runs under load before, 0 in 500 after. Closing run: `test:db` 79/79, unit suites match L3, and on the booted app each event reached only its owner and global webhooks.
 - L30 (user, about L25): "corrige del 1 al 3. solo el emisor y el superadmin pueden anular". 1 = cancellations, 2 = public PDFs, 3 = emisores in other tenants. The user did not say whether direct PDF links are in use, so `fileUrl` keeps opening directly through signed links. Requiring only a login was not enough: `list` and `delete` in `generate-pdf` act on every tenant's files, hence S20.
+- L31 T6d: `test/db/anulacion-access.db-spec.ts` exercises the four cancellation routes over HTTP on real PostgreSQL (RED: any user accepted another tenant's request). A missing request now has the same text on both routes ("Solicitud <id> no encontrada"). Two spec files of the L3 baseline were repaired by providing `RideService` (`sri-controller-consultas`, `sri-controller-emitir`: 85 tests back to green); 6 of the baseline files still fail.

@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  BadRequestException,
   NotFoundException,
   ForbiddenException,
   UseInterceptors,
@@ -30,6 +31,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -67,6 +69,7 @@ export class SriController {
     private readonly emisoresService: EmisoresService,
     private readonly configService: ConfigService,
     private readonly rideService: RideService,
+    private readonly ownerService: EventOwnerService,
   ) {}
 
   /**
@@ -80,6 +83,40 @@ export class SriController {
   ): Promise<void> {
     const rucEmisor = extractRucFromClaveAcceso(claveAcceso);
     await this.emisoresService.validateRucAccess(rucEmisor, user);
+  }
+
+  /**
+   * Solo SUPERADMIN y el tenant dueño del emisor pueden anular. Más estricto
+   * que `validateRucAccess`: sin dueño conocido o sin tenant, solo SUPERADMIN.
+   */
+  private async puedeAnular(
+    claveAcceso: string,
+    user: JwtPayload,
+  ): Promise<boolean> {
+    if (user.rol === UserRole.SUPERADMIN) return true;
+    if (!user.tenantId) return false;
+    const owner = await this.ownerService.resolve({ claveAcceso });
+    return owner?.tenantId === user.tenantId;
+  }
+
+  private async validateAnulacionAccess(
+    claveAcceso: string,
+    user: JwtPayload,
+  ): Promise<void> {
+    await this.validateClaveAccesoAccess(claveAcceso, user);
+    if (!(await this.puedeAnular(claveAcceso, user))) {
+      throw new ForbiddenException('No tienes acceso a este emisor');
+    }
+  }
+
+  /** Una solicitud ajena responde igual que una inexistente. */
+  private async findSolicitudAnulacion(solicitudId: string, user: JwtPayload) {
+    const solicitud =
+      await this.sriService.consultarSolicitudAnulacion(solicitudId);
+    if (!(await this.puedeAnular(solicitud.comprobanteClaveAcceso, user))) {
+      throw new BadRequestException(`Solicitud ${solicitudId} no encontrada`);
+    }
+    return solicitud;
   }
 
   @Post('emitir/factura')
@@ -490,7 +527,7 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<{ message: string; claveAcceso: string; estadoAnterior: string }> {
     this.logger.log(`PATCH /sri/comprobantes/${claveAcceso}/anular`);
-    await this.validateClaveAccesoAccess(claveAcceso, user);
+    await this.validateAnulacionAccess(claveAcceso, user);
     return this.sriService.anularComprobante(claveAcceso);
   }
 
@@ -664,7 +701,7 @@ export class SriController {
     this.logger.log(
       `POST /sri/comprobantes/${claveAcceso}/solicitud-anulacion`,
     );
-    await this.validateClaveAccesoAccess(claveAcceso, user);
+    await this.validateAnulacionAccess(claveAcceso, user);
     return this.sriService.crearSolicitudAnulacion(claveAcceso, body.motivo);
   }
 
@@ -672,7 +709,8 @@ export class SriController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Responder solicitud de anulación (aceptar/rechazar)',
-    description: 'El receptor acepta o rechaza una solicitud de anulación.',
+    description:
+      'Registra la aceptación o el rechazo del receptor. Solo el tenant emisor y SUPERADMIN.',
   })
   @ApiParam({
     name: 'solicitudId',
@@ -686,6 +724,7 @@ export class SriController {
   async responderSolicitudAnulacion(
     @Param('solicitudId') solicitudId: string,
     @Body() dto: RespuestaAnulacionDto,
+    @CurrentUser() user: JwtPayload,
   ): Promise<{
     solicitudId: string;
     claveAcceso: string;
@@ -693,6 +732,7 @@ export class SriController {
     mensaje: string;
   }> {
     this.logger.log(`POST /sri/anulaciones/${solicitudId}/responder`);
+    await this.findSolicitudAnulacion(solicitudId, user);
     return this.sriService.responderSolicitudAnulacion(
       solicitudId,
       dto.respuesta,
@@ -713,6 +753,7 @@ export class SriController {
   @ApiResponse({ status: 404, description: 'Solicitud no encontrada' })
   async consultarSolicitudAnulacion(
     @Param('solicitudId') solicitudId: string,
+    @CurrentUser() user: JwtPayload,
   ): Promise<{
     id: string;
     comprobanteClaveAcceso: string;
@@ -726,7 +767,7 @@ export class SriController {
     creadoAt: string;
   }> {
     this.logger.log(`GET /sri/anulaciones/${solicitudId}`);
-    return this.sriService.consultarSolicitudAnulacion(solicitudId);
+    return this.findSolicitudAnulacion(solicitudId, user);
   }
 
   // ==========================================

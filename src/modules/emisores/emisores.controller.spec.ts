@@ -195,6 +195,16 @@ describe('EmisoresController', () => {
       expect(dtoWithTenant.tenantId).toBe('custom-tenant');
     });
 
+    it('rechaza a un usuario sin tenant y no crea nada', async () => {
+      const sinTenant = { ...tenantUser, tenantId: null };
+      for (const tenantId of [undefined, 'custom-tenant']) {
+        await expect(
+          controller.create({ ...createDto, tenantId }, sinTenant),
+        ).rejects.toThrow(ForbiddenException);
+      }
+      expect(emisoresService.create).not.toHaveBeenCalled();
+    });
+
     it('debe propagar BadRequestException si el RUC ya existe', async () => {
       emisoresService.create.mockRejectedValueOnce(
         new BadRequestException('Ya existe un emisor con RUC 1712345678001'),
