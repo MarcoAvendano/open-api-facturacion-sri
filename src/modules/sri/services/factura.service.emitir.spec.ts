@@ -379,6 +379,47 @@ describe('FacturaService — Emisión', () => {
     );
   });
 
+  it('avisa el rechazo que el SRI informa como NO AUTORIZADO', async () => {
+    const mensajes = [
+      { identificador: '1', mensaje: 'Inválido', tipo: 'ERROR' },
+    ];
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: false,
+      claveAcceso: 'c',
+      estado: 'NO AUTORIZADO',
+      mensajes,
+    } as any);
+
+    await service.emitirFactura(createValidDto());
+
+    expect(eventEmitter.emit.mock.calls).toEqual([
+      [
+        'comprobante.rechazado',
+        expect.objectContaining({
+          emisorId: 'emisor-uuid-1',
+          claveAcceso: claveAccesoService.generate.mock.results[0]
+            .value as string,
+          estado: 'NO AUTORIZADO',
+          mensajes,
+        }),
+      ],
+    ]);
+  });
+
+  it('no avisa mientras el SRI lo tiene en proceso', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: false,
+      claveAcceso: 'c',
+      estado: 'EN PROCESO',
+      mensajes: [],
+    } as any);
+
+    await service.emitirFactura(createValidDto());
+
+    expect(tx.commit).toHaveBeenCalled();
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+  });
+
   // ==========================================
   // U-FAC-02: SRI devuelve comprobante (DEVUELTA)
   // ==========================================

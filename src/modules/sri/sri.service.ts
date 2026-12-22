@@ -18,6 +18,7 @@ import {
   XmlBuilderService,
 } from './services';
 import { AnulacionesRepository } from './anulaciones.repository';
+import { avisarResultadoSri } from './utils/eventos-comprobante';
 import {
   SriRepositoryService,
   type ComprobanteCambios,
@@ -658,7 +659,7 @@ export class SriService {
 
     // Actualizar estado del comprobante
     const esAutorizado = resultado.success && resultado.estado === 'AUTORIZADO';
-    const nuevoEstado = await this.guardarResultadoSri(
+    const { estado: nuevoEstado, cambio } = await this.guardarResultadoSri(
       claveAcceso,
       comprobante.id,
       {
@@ -691,6 +692,19 @@ export class SriService {
     this.logger.log(
       `Comprobante ${claveAcceso} reenviado. Nuevo estado: ${nuevoEstado}`,
     );
+
+    if (cambio) {
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: comprobante.emisor_id,
+          claveAcceso,
+          tipoComprobante: comprobante.tipo_comprobante,
+          secuencial: comprobante.secuencial,
+        },
+        resultado,
+      );
+    }
 
     // Convert mensajes to string array
     const errores = resultado.mensajes.map(
@@ -941,14 +955,16 @@ export class SriService {
               ((auth.estado as string) === 'RECHAZADO' ||
                 (auth.estado as string) === 'DEVUELTA' ||
                 (auth.estado as string) === 'NO AUTORIZADO') &&
-              (await this.guardarResultadoSri(
-                comp.claveAcceso,
-                comp.id as string,
-                {
-                  estado: auth.estado as string,
-                  estado_sri: auth.estado as string,
-                },
-              )) === auth.estado
+              (
+                await this.guardarResultadoSri(
+                  comp.claveAcceso,
+                  comp.id as string,
+                  {
+                    estado: auth.estado as string,
+                    estado_sri: auth.estado as string,
+                  },
+                )
+              ).cambio
             ) {
               accion = 'ACTUALIZADO';
               actualizados++;
@@ -1377,12 +1393,13 @@ export class SriService {
    * Guarda lo que respondió el SRI y devuelve el estado que queda. Mientras se
    * esperaba, el comprobante pudo anularse o autorizarse por otra vía: solo una
    * autorización, que es definitiva ante el SRI, reemplaza esos estados.
+   * `cambio` es falso si la respuesta no aporta nada nuevo.
    */
   private async guardarResultadoSri(
     claveAcceso: string,
     comprobanteId: string,
     cambios: ComprobanteCambios & { estado: string },
-  ): Promise<string> {
+  ): Promise<{ estado: string; cambio: boolean }> {
     return this.repository.executeInTransaction(async (tx) => {
       const actual = await this.repository.lockComprobanteByClaveAcceso(
         claveAcceso,
@@ -1391,7 +1408,7 @@ export class SriService {
       const definitivo =
         actual?.estado === 'ANULADO' || actual?.estado === 'AUTORIZADO';
       if (definitivo && cambios.estado !== 'AUTORIZADO') {
-        return actual.estado as string;
+        return { estado: actual.estado as string, cambio: false };
       }
       if (actual?.estado === 'ANULADO') {
         this.logger.warn(
@@ -1399,7 +1416,10 @@ export class SriService {
         );
       }
       await this.repository.updateComprobante(comprobanteId, cambios, tx);
-      return cambios.estado;
+      return {
+        estado: cambios.estado,
+        cambio: actual?.estado !== 'AUTORIZADO',
+      };
     });
   }
 

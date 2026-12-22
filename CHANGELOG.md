@@ -60,6 +60,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - El RIDE imprime el subtotal de cada línea, que salía en 0.
 - `POST /sri/sincronizar` solo procesa los comprobantes del `rucEmisor` indicado; antes alcanzaba a los de todos los tenants.
 - Las notas de crédito, notas de débito y guías de remisión emiten `comprobante.autorizado` y `comprobante.rechazado`, como ya hacían facturas y retenciones. Los webhooks suscritos empiezan a recibir los tipos 04, 05 y 06.
+- Las facturas avisan cuando el SRI las rechaza en la autorización (`NO AUTORIZADO`); las retenciones ya no avisan un rechazo mientras el SRI las procesa.
+- Reintentar un comprobante emite `comprobante.autorizado` o `comprobante.rechazado` según el resultado.
 - Los cambios en un emisor, su certificado o un punto de emisión se aplican enseguida al emitir, sin esperar los 5 minutos de la caché.
 - La caché de emisores y puntos de emisión se guarda en Redis (base 1) y la comparten todas las instancias; antes quedaba en la memoria de cada proceso. No incluye el certificado ni sus contraseñas, y si Redis no responde se lee de PostgreSQL.
 

@@ -19,6 +19,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class FacturaService {
@@ -199,27 +200,16 @@ export class FacturaService {
       }
 
       // 4. Emitir eventos para Webhooks
-      if (resultado.success || resultado.estado === 'AUTORIZADO') {
-        this.eventEmitter.emit('comprobante.autorizado', {
-          emisorId: emisor?.id,
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
           claveAcceso,
           tipoComprobante: TipoComprobante.FACTURA,
           secuencial,
-          fechaAutorizacion: resultado.fechaAutorizacion,
-          numeroAutorizacion: resultado.numeroAutorizacion,
-        });
-      } else if (
-        resultado.estado === 'RECHAZADO' ||
-        resultado.estado === 'DEVUELTA'
-      ) {
-        this.eventEmitter.emit('comprobante.rechazado', {
-          emisorId: emisor?.id,
-          claveAcceso,
-          tipoComprobante: TipoComprobante.FACTURA,
-          estado: resultado.estado,
-          mensajes: resultado.mensajes,
-        });
-      }
+        },
+        resultado,
+      );
 
       return this.mapResultToResponse(resultado);
     } catch (error) {

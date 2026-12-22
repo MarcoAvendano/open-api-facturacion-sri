@@ -587,11 +587,60 @@ describe('Acceso a la anulación de comprobantes', () => {
             detalle: [{ estadoSri: 'RECHAZADO', accion: 'SIN_CAMBIOS' }],
           });
         }
-        expect(emit).not.toHaveBeenCalled();
+        expect(emit.mock.calls.map(([evento]) => evento)).toEqual([
+          'comprobante.autorizado',
+        ]);
         expect((await estados()).comprobante).toBe('AUTORIZADO');
         await solicitar().expect(400);
       },
     );
+
+    it.each([
+      ['AUTORIZADO', 'comprobante.autorizado'],
+      ['DEVUELTA', 'comprobante.rechazado'],
+      ['NO AUTORIZADO', 'comprobante.rechazado'],
+      ['EN PROCESO', null],
+    ])('un reintento que termina %s avisa %s', async (final, evento) => {
+      await db.query('DELETE FROM anulacion_solicitudes');
+      sriResponde(final);
+      const emit = emitidos();
+      await reintentar().expect(200);
+      expect((await estados()).comprobante).toBe(final);
+      expect(emit.mock.calls).toEqual(
+        evento
+          ? [
+              [
+                evento,
+                expect.objectContaining({
+                  emisorId: id(11),
+                  claveAcceso: CLAVES.a,
+                  tipoComprobante: '04',
+                }),
+              ],
+            ]
+          : [],
+      );
+    });
+
+    it('dos reintentos cruzados avisan la autorización una sola vez', async () => {
+      await db.query('DELETE FROM anulacion_solicitudes');
+      const emit = emitidos();
+      sriResponde('AUTORIZADO', async () => {
+        sriResponde('AUTORIZADO');
+        await reintentar().expect(200);
+      });
+      await reintentar().expect(200);
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('un reintento sin respuesta del SRI no avisa', async () => {
+      await db.query('DELETE FROM anulacion_solicitudes');
+      const emit = emitidos();
+      sriResponde('AUTORIZADO', () => Promise.reject(new Error('timeout')));
+      await reintentar().expect(500);
+      expect(emit).not.toHaveBeenCalled();
+      expect((await estados()).comprobante).toBe('PENDIENTE');
+    });
 
     it('una solicitud respondida permite reintentar', async () => {
       sriResponde('AUTORIZADO');
@@ -674,7 +723,7 @@ describe('Acceso a la anulación de comprobantes', () => {
         }
         expect((await estados()).comprobante).toBe(final);
         expect(emit.mock.calls.map(([evento]) => evento)).toEqual(
-          via === 'sincronización' && final === 'AUTORIZADO'
+          final === 'AUTORIZADO'
             ? ['comprobante.anulado', 'comprobante.autorizado']
             : ['comprobante.anulado'],
         );

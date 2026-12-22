@@ -41,6 +41,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - S35: Every write that changes an issuer, its certificate or an emission point drops its cache entry after writing, so the next emission reads the new data. Other entries stay cached. If Redis is down, the old entry lasts until it expires.
 - S36: `POST /sri/sincronizar` processes only comprobantes of the validated issuer, by its id; the body cannot widen that. SUPERADMIN: only `rucEmisor` when given, otherwise all.
 - S37: Credit notes, debit notes and guides emit `comprobante.autorizado`, or `comprobante.rechazado` for RECHAZADO, DEVUELTA and NO AUTORIZADO, once, after the comprobante is stored, with the payload of facturas. Nothing is emitted while EN PROCESO.
+- S38: The five types and the retry follow the rule of S37. A retry announces only a result that was stored and is news: nothing when the comprobante was already `AUTORIZADO` or its cancellation stands. The payload of retenciones keeps `emisorRuc` and `timestamp` and gains `emisorId` and `secuencial`.
 - S7: "comitea y lanza el patron para validar y luego ir paso a paso migrando cada modulo".
 
 ## Tasks
@@ -65,6 +66,7 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - [x] T10 (S31-S33) Cleanup: remove `query()`, helpers and `PoolClient`; lint rule against `pg` outside `src/database/`.
 - [x] T11 (S34) Cache in Redis.
 - [x] T12 (S35-S37) Cache invalidation, sync filter and events of notes and guides.
+- [x] T13 (S38) One event rule for every type and for retries.
 
 ## Log
 
@@ -129,3 +131,4 @@ Branch: `refactor/drizzle-repositories`. Pause after T2 so the user can validate
 - L59 Native review of T11 (`aeae38d..8d4e028`): approved. Added the warning it asked for when Redis rejects commands, at most one per minute. Left: while Redis hangs, a lookup can wait up to 2 s (read and write).
 - L60 User: "implementa 1, 2 y 3" (1: refresh the cache when an issuer or emission point changes; 2: the sync leak of L54; 3: notes and guides announce authorization or rejection). Retenciones already announced, unlike what the user had been told.
 - L61 Found, not changed: the SOAP client reports a rejection as `NO AUTORIZADO`, never `RECHAZADO`, and facturas ignore it, so they do not announce real rejections; retenciones announce `EN PROCESO` as rejected; a retry announces nothing for any type (L55).
+- L62 User: "corrije" (the three failures of L61). Native review of T12 (`11fb844..5dfb81f`): approved. Known limit it named: an emission reading an issuer while it changes can put the old entry back until it expires; signing reads the certificate from PostgreSQL.

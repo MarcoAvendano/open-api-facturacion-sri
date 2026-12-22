@@ -16,6 +16,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class RetencionService {
@@ -171,25 +172,18 @@ export class RetencionService {
       }
 
       // Emit events for webhooks
-      if (resultado.success) {
-        this.eventEmitter.emit('comprobante.autorizado', {
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
           claveAcceso,
-          emisorRuc: dto.emisor.ruc,
           tipoComprobante: TipoComprobante.COMPROBANTE_RETENCION,
-          numeroAutorizacion: resultado.numeroAutorizacion,
-          fechaAutorizacion: resultado.fechaAutorizacion,
-          timestamp: new Date(),
-        });
-      } else {
-        this.eventEmitter.emit('comprobante.rechazado', {
-          claveAcceso,
+          secuencial,
           emisorRuc: dto.emisor.ruc,
-          tipoComprobante: TipoComprobante.COMPROBANTE_RETENCION,
-          estado: resultado.estado,
-          mensajes: resultado.mensajes,
           timestamp: new Date(),
-        });
-      }
+        },
+        resultado,
+      );
 
       return this.mapResultToRetencionResponse(resultado);
     } catch (error) {

@@ -365,6 +365,8 @@ describe('RetencionService — Emisión', () => {
         'comprobante.autorizado',
         {
           claveAcceso: '0702202607092438363100110010010000000161245294017',
+          emisorId: 'emisor-uuid-1',
+          secuencial: '000000016',
           emisorRuc: '0924383631001',
           tipoComprobante: '07',
           numeroAutorizacion: '1234567890',
@@ -385,6 +387,47 @@ describe('RetencionService — Emisión', () => {
       ],
       mockTx,
     );
+  });
+
+  it('avisa el rechazo que el SRI informa como NO AUTORIZADO', async () => {
+    const mensajes = [
+      { identificador: '1', mensaje: 'Inválido', tipo: 'ERROR' },
+    ];
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: false,
+      claveAcceso: 'c',
+      estado: 'NO AUTORIZADO',
+      mensajes,
+    } as any);
+
+    await service.emitirRetencion(createValidDto());
+
+    expect(eventEmitter.emit.mock.calls).toEqual([
+      [
+        'comprobante.rechazado',
+        expect.objectContaining({
+          emisorId: 'emisor-uuid-1',
+          claveAcceso: claveAccesoService.generate.mock.results[0]
+            .value as string,
+          estado: 'NO AUTORIZADO',
+          mensajes,
+        }),
+      ],
+    ]);
+  });
+
+  it('no avisa mientras el SRI lo tiene en proceso', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: false,
+      claveAcceso: 'c',
+      estado: 'EN PROCESO',
+      mensajes: [],
+    } as any);
+
+    await service.emitirRetencion(createValidDto());
+
+    expect(tx.commit).toHaveBeenCalled();
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
   });
 
   // ==========================================

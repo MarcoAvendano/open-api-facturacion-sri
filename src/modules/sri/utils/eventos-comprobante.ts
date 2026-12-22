@@ -1,11 +1,10 @@
 import type { EventEmitter2 } from '@nestjs/event-emitter';
-import type { TipoComprobante } from '../constants';
 import type { SriOperationResult } from '../interfaces';
 
 const RECHAZOS = ['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'];
 
 /**
- * Avisa a webhooks y tiempo real cómo terminó una emisión. Llamar después de
+ * Avisa a webhooks y tiempo real cómo terminó una emisión o un reintento. Llamar después de
  * guardar el comprobante. Mientras el SRI lo procesa no hay nada que avisar.
  */
 export function avisarResultadoSri(
@@ -13,26 +12,25 @@ export function avisarResultadoSri(
   comprobante: {
     emisorId: string;
     claveAcceso: string;
-    tipoComprobante: TipoComprobante;
+    tipoComprobante: string;
     secuencial: string;
+    /** Solo las retenciones los envían. */
+    emisorRuc?: string;
+    timestamp?: Date;
   },
   resultado: SriOperationResult,
 ): void {
-  const { emisorId, claveAcceso, tipoComprobante, secuencial } = comprobante;
+  const { secuencial, ...identidad } = comprobante;
   if (resultado.success || resultado.estado === 'AUTORIZADO') {
     eventEmitter.emit('comprobante.autorizado', {
-      emisorId,
-      claveAcceso,
-      tipoComprobante,
+      ...identidad,
       secuencial,
       fechaAutorizacion: resultado.fechaAutorizacion,
       numeroAutorizacion: resultado.numeroAutorizacion,
     });
   } else if (RECHAZOS.includes(resultado.estado)) {
     eventEmitter.emit('comprobante.rechazado', {
-      emisorId,
-      claveAcceso,
-      tipoComprobante,
+      ...identidad,
       estado: resultado.estado,
       mensajes: resultado.mensajes,
     });
