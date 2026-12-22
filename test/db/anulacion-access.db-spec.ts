@@ -387,24 +387,52 @@ describe('Acceso a la anulación de comprobantes', () => {
     expect((await comprobanteDe(CLAVES.a)).estado).toBe('AUTORIZADO');
   });
 
-  it('si anular el comprobante falla, la solicitud sigue pendiente y no hay evento', async () => {
+  /** Hace fallar toda escritura `momento` mientras corre `accion`. */
+  const conFallo = async (momento: string, accion: () => Promise<unknown>) => {
     await db.query(
       `CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS
        $$ BEGIN RAISE EXCEPTION 'fallo forzado'; END $$`,
     );
     await db.query(
-      'CREATE TRIGGER falla BEFORE UPDATE ON comprobantes FOR EACH ROW EXECUTE FUNCTION falla()',
+      `CREATE TRIGGER falla BEFORE ${momento} FOR EACH ROW EXECUTE FUNCTION falla()`,
     );
-    const emit = emitidos();
     try {
-      await responder('a', SOLICITUDES.a).expect(500);
+      await accion();
     } finally {
       await db.query('DROP FUNCTION falla() CASCADE');
     }
+  };
+
+  it('si anular el comprobante falla, la solicitud sigue pendiente y no hay evento', async () => {
+    const emit = emitidos();
+    await conFallo('UPDATE ON comprobantes', () =>
+      responder('a', SOLICITUDES.a).expect(500),
+    );
 
     expect((await solicitudesDe(CLAVES.a)).map((s) => s.estado)).toEqual([
       'PENDIENTE',
     ]);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('si registrar la anulación automática falla, el comprobante no cambia y no hay evento', async () => {
+    await db.query('DELETE FROM anulacion_solicitudes');
+    await db.query(
+      `UPDATE comprobantes SET estado = 'PENDIENTE', receptor_tipo_identificacion = '08'`,
+    );
+    const antes = await comprobanteDe(CLAVES.a);
+    const emit = emitidos();
+    await conFallo('INSERT ON anulacion_solicitudes', () =>
+      http()
+        .post(`/sri/comprobantes/${CLAVES.a}/solicitud-anulacion`)
+        .set('x-user', 'a')
+        .send({ motivo: 'x' })
+        .expect(500),
+    );
+
+    expect(await comprobanteDe(CLAVES.a)).toEqual(antes);
+    expect(antes.estado).toBe('PENDIENTE');
+    expect(await solicitudesDe(CLAVES.a)).toEqual([]);
     expect(emit).not.toHaveBeenCalled();
   });
 
