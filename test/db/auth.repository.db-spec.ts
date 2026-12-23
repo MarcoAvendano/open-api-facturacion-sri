@@ -62,6 +62,16 @@ describe('AuthRepository', () => {
     expect(await repository.emailExists('no-existe@test.com')).toBe(false);
   });
 
+  it('no distingue mayúsculas en el email y prefiere la coincidencia exacta', async () => {
+    const lower = await createUser('doble@test.com');
+    expect((await repository.findByEmail('Doble@Test.com'))?.id).toBe(lower.id);
+    expect(await repository.emailExists('DOBLE@test.com')).toBe(true);
+
+    const upper = await createUser('Doble@Test.com');
+    expect((await repository.findByEmail('Doble@Test.com'))?.id).toBe(upper.id);
+    expect((await repository.findByEmail('doble@test.com'))?.id).toBe(lower.id);
+  });
+
   it('solo reconoce tenants activos', async () => {
     expect(await repository.activeTenantExists(activeTenant)).toBe(true);
     expect(await repository.activeTenantExists(inactiveTenant)).toBe(false);
