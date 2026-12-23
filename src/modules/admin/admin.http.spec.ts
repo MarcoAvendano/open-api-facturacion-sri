@@ -67,6 +67,13 @@ describe('AdminController (HTTP)', () => {
       .expect(200, { baseDeDatos: true, redis: true, sri: false });
   });
 
+  it('no se queda esperando a una dependencia que no contesta', async () => {
+    redis.isHealthy.mockReturnValue(new Promise(() => {}));
+    await http
+      .get('/admin/salud')
+      .expect(200, { baseDeDatos: true, redis: false, sri: true });
+  }, 10_000);
+
   it.each([UserRole.ADMIN, UserRole.USER])('un %s no accede', async (rol) => {
     user.rol = rol;
     await http.get('/admin/resumen').expect(403);
