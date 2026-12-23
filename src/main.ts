@@ -105,6 +105,10 @@ Todos los endpoints requieren un token JWT.
       )
       .addTag('Certificates', 'Gestión de certificados digitales P12')
       .addTag('Webhooks', 'Configuración de notificaciones por eventos')
+      .addTag(
+        'Integraciones - API Keys',
+        'API keys privadas para conectar sistemas externos sin JWT',
+      )
       .addTag('Generate PDF', 'Generación de PDFs con Carbone.io')
       .addTag('Documents', 'Generación de documentos multi-formato')
       .addTag('Templates', 'Gestión de plantillas de documentos')

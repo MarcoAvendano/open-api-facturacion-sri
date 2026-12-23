@@ -19,8 +19,8 @@ Branch: `feat/integraciones-api-keys`. Inline, one commit per task. Checks: `pnp
 
 ## Tasks
 
-- [ ] T1 (S1, S2, S4) Table, upgrade SQL, repository, service, database tests.
-- [ ] T2 (S2, S3) Admin endpoints.
+- [x] T1 (S1, S2, S4) Table, upgrade SQL, repository, service, database tests. Commit 56c7d6f.
+- [x] T2 (S2, S3) Admin endpoints. Commit `feat(integraciones): add API key endpoints`.
 - [ ] T3 (S4-S11) Guard, allowed routes, ambiente, CORS, audit, rate limit. High risk: security.
 - [ ] T4 Docs, Postman collection, changelog.
 
@@ -31,3 +31,4 @@ Branch: `feat/integraciones-api-keys`. Inline, one commit per task. Checks: `pnp
 - L3: Plan approved: "arranca".
 - L4: Decision: a separate global `ApiKeyGuard` runs before `JwtAuthGuard`, which lets an already authenticated key through. JWT validation is untouched.
 - L5: Forecast about 900 authored lines; ask for the PR shape only when publishing.
+- L6: Slices so far: T1 (schema and service), T2 (endpoints), T3 (guard) and T4 (docs) are separate commits, each a possible PR.
