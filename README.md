@@ -79,6 +79,7 @@ La mayoría de soluciones de facturación electrónica para Ecuador son librerí
 ### Firma y Seguridad
 - 🔐 **Firma XAdES-BES** con certificado P12 — estándar oficial del SRI
 - 🔑 **Autenticación JWT** con roles (`SUPERADMIN`, `ADMIN`, `USER`)
+- 🔌 **API keys por tenant** para conectar sistemas externos sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md)
 - 🔄 **Rotación de Refresh Tokens** — sesiones seguras
 - 🛡️ **Cifrado AES-256** para datos sensibles (passwords de certificados, tokens)
 
@@ -133,6 +134,7 @@ cp .env.example .env.development
 
 # 4. Inicializar la base de datos
 psql -U postgres -d tu_db -f database/init.sql
+# Si la base ya existía: psql -U postgres -d tu_db -f database/actualizaciones/api-keys.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -320,6 +322,14 @@ POST /sri/factura/emitir
 | `GET` | `/catalogos/tipos-identificacion` | Tipos de identificación |
 | `GET` | `/catalogos/documentos-sustento` | Documentos sustento |
 | `GET` | `/catalogos/motivos-traslado` | Motivos traslado (Guía de Remisión) |
+
+### Integraciones (API keys)
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/integraciones/api-keys` | Listar las API keys del Tenant |
+| `POST` | `/integraciones/api-keys` | Crear una API key *(se muestra una sola vez)* |
+| `DELETE` | `/integraciones/api-keys/:id` | Revocar una API key |
 
 ### Webhooks
 

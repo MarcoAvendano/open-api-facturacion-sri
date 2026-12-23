@@ -22,7 +22,7 @@ Branch: `feat/integraciones-api-keys`. Inline, one commit per task. Checks: `pnp
 - [x] T1 (S1, S2, S4) Table, upgrade SQL, repository, service, database tests. Commit 56c7d6f.
 - [x] T2 (S2, S3) Admin endpoints. Commit `feat(integraciones): add API key endpoints`.
 - [x] T3 (S4-S11) Guard, allowed routes, ambiente, CORS, audit, rate limit. High risk: security. Commit `feat(integraciones): accept API keys on billing routes`.
-- [ ] T4 Docs, Postman collection, changelog.
+- [x] T4 Docs, Postman collection, changelog. Commit `docs(integraciones): document API keys`.
 
 ## Log
 

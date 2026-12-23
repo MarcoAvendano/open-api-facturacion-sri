@@ -8,6 +8,8 @@ http://localhost:3001/sri
 
 ---
 
+Se autentica con JWT o con una API key en `X-API-Key`. Ver [Integraciones](./integraciones.md).
+
 ## Endpoints Principales
 
 ### Facturas

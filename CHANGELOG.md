@@ -6,6 +6,15 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ---
 
+## [Sin publicar]
+
+### Añadido
+
+- **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
+- **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
+
+---
+
 ## [1.1.0] — 2026-08-09 · Portal Web Angular + Mejoras de Backend
 
 > **Propósito:** Evolución del proyecto hacia una plataforma completa con portal web SPA para gestión visual de todos los módulos, mejoras de estabilidad y experiencia de usuario.

@@ -12,6 +12,7 @@ Este directorio contiene la documentación técnica completa del sistema de fact
 | [Nota de Crédito](./nota-credito.md)   | Documentación de notas de crédito                 |
 | [Nota de Débito](./nota-debito.md)     | Documentación de notas de débito                  |
 | [Retenciones](./retenciones.md)        | Documentación de comprobantes de retención        |
+| [Integraciones](./integraciones.md)    | API keys para conectar sistemas externos          |
 | [Base de Datos](./base-datos.md)       | Esquema y estructura de tablas                    |
 | [Catálogos SRI](./catalogos.md)        | Códigos y catálogos del SRI                       |
 

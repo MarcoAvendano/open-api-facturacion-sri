@@ -129,6 +129,26 @@ Detalle de productos en guía de remisión.
 
 ---
 
+### `api_keys`
+
+API keys de cada tenant. La key completa no se guarda.
+
+| Columna         | Tipo         | Descripción                            |
+| --------------- | ------------ | -------------------------------------- |
+| `id`            | UUID         | Identificador único                    |
+| `tenant_id`     | UUID         | Tenant dueño; se borra con él          |
+| `nombre`        | VARCHAR(100) | Nombre para reconocerla                |
+| `ambiente`      | VARCHAR(1)   | `1` pruebas, `2` producción            |
+| `key_hash`      | VARCHAR(64)  | SHA-256 de la key, único               |
+| `key_hint`      | VARCHAR(20)  | Prefijo y últimos 4 caracteres         |
+| `creado_por`    | UUID         | Usuario que la creó                    |
+| `expira_at`     | TIMESTAMPTZ  | Vencimiento opcional                   |
+| `ultimo_uso_at` | TIMESTAMPTZ  | Último uso, con precisión de un minuto |
+| `revocada_at`   | TIMESTAMPTZ  | Momento de la revocación               |
+| `created_at`    | TIMESTAMPTZ  | Creación                               |
+
+---
+
 ## Diagrama ER
 
 ```mermaid
