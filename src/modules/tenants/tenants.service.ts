@@ -86,7 +86,7 @@ export class TenantsService {
   }
 
   async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
-    await this.findOne(id);
+    const tenant = await this.findOne(id);
 
     const changes: TenantsUpdate = {
       nombre: dto.nombre,
@@ -100,7 +100,7 @@ export class TenantsService {
 
     await this.repository.update(id, changes);
     if (dto.estado && dto.estado !== TenantEstado.ACTIVO) {
-      this.notifyAccessLost(id);
+      this.notifyAccessLost(tenant.id);
     }
 
     this.logger.log(`Tenant actualizado: ${id}`);
@@ -138,12 +138,13 @@ export class TenantsService {
     }
 
     await this.repository.update(id, { estado: TenantEstado.INACTIVO });
-    this.notifyAccessLost(id);
+    this.notifyAccessLost(tenant.id);
 
     this.logger.log(`Tenant inactivado: ${id}`);
     return this.findOne(id);
   }
 
+  /** Con el id de la base: el de la URL puede venir en mayúsculas. */
   private notifyAccessLost(tenantId: string): void {
     const cambio: AccesoCambiado = { tenantId };
     this.eventEmitter.emit(ACCESO_CAMBIADO, cambio);

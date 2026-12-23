@@ -42,6 +42,15 @@ describe('TenantsService: cambios de acceso', () => {
     });
   });
 
+  it('avisa con el id de la base, no con el de la URL en mayúsculas', async () => {
+    await service.update('T1', { estado: TenantEstado.SUSPENDIDO });
+    await service.delete('T1');
+    expect(events.emit.mock.calls).toEqual([
+      ['acceso.cambiado', { tenantId: 't1' }],
+      ['acceso.cambiado', { tenantId: 't1' }],
+    ]);
+  });
+
   it('no avisa si nadie pierde el acceso', async () => {
     await service.update('t1', { nombre: 'Otro' });
     await service.update('t1', { estado: TenantEstado.ACTIVO });
