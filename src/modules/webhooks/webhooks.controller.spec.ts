@@ -3,7 +3,6 @@ import { NotFoundException } from '@nestjs/common';
 import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
 import { EmisoresService } from '../emisores/emisores.service';
-import { DatabaseService } from '../../database/database.service';
 import { UserRole, JwtPayload } from '../auth/dto/auth.dto';
 import { CreateWebhookDto, UpdateWebhookDto } from './dto';
 
@@ -11,7 +10,6 @@ describe('WebhooksController', () => {
   let controller: WebhooksController;
   let webhooksService: jest.Mocked<WebhooksService>;
   let emisoresService: jest.Mocked<EmisoresService>;
-  let db: jest.Mocked<DatabaseService>;
 
   const superadminUser: JwtPayload = {
     sub: 'user-uuid-1',
@@ -75,6 +73,7 @@ describe('WebhooksController', () => {
             delete: jest.fn(),
             regenerateSecret: jest.fn(),
             getLogs: jest.fn(),
+            findOwner: jest.fn(),
           },
         },
         {
@@ -83,19 +82,12 @@ describe('WebhooksController', () => {
             validateEmisorAccess: jest.fn().mockResolvedValue(undefined),
           },
         },
-        {
-          provide: DatabaseService,
-          useValue: {
-            queryOne: jest.fn(),
-          },
-        },
       ],
     }).compile();
 
     controller = module.get(WebhooksController);
     webhooksService = module.get(WebhooksService);
     emisoresService = module.get(EmisoresService);
-    db = module.get(DatabaseService);
   });
 
   // ─── getEventos ────────────────────────────────────────────────────────
@@ -176,24 +168,25 @@ describe('WebhooksController', () => {
       const result = await controller.findOne('wh-uuid-1', superadminUser);
 
       expect(result.id).toBe('wh-uuid-1');
-      expect(db.queryOne).not.toHaveBeenCalled();
+      expect(webhooksService.findOwner).not.toHaveBeenCalled();
     });
 
     it('debe validar ownership para usuarios no-SUPERADMIN', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-1' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-1',
+      } as any);
       webhooksService.findOne.mockResolvedValue(mockWebhookResponse);
 
       const result = await controller.findOne('wh-uuid-1', tenantUser);
 
-      expect(db.queryOne).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT tenant_id FROM webhook_configs'),
-        ['wh-uuid-1'],
-      );
+      expect(webhooksService.findOwner).toHaveBeenCalledWith('wh-uuid-1');
       expect(result.id).toBe('wh-uuid-1');
     });
 
     it('debe lanzar NotFoundException si el webhook no pertenece al tenant', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-2' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-2',
+      } as any);
 
       await expect(controller.findOne('wh-uuid-1', tenantUser)).rejects.toThrow(
         NotFoundException,
@@ -201,7 +194,7 @@ describe('WebhooksController', () => {
     });
 
     it('debe lanzar NotFoundException si el webhook no existe en BD', async () => {
-      db.queryOne.mockResolvedValue(null);
+      webhooksService.findOwner.mockResolvedValue(undefined);
 
       await expect(controller.findOne('wh-uuid-1', tenantUser)).rejects.toThrow(
         NotFoundException,
@@ -209,7 +202,7 @@ describe('WebhooksController', () => {
     });
 
     it('debe lanzar NotFoundException si el webhook no tiene tenant_id', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: null } as any);
+      webhooksService.findOwner.mockResolvedValue({ tenant_id: null } as any);
 
       await expect(controller.findOne('wh-uuid-1', tenantUser)).rejects.toThrow(
         NotFoundException,
@@ -281,17 +274,21 @@ describe('WebhooksController', () => {
     });
 
     it('debe validar ownership antes de actualizar para no-SUPERADMIN', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-1' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-1',
+      } as any);
       webhooksService.update.mockResolvedValue(mockWebhookResponse);
 
       await controller.update('wh-uuid-1', dto, tenantUser);
 
-      expect(db.queryOne).toHaveBeenCalled();
+      expect(webhooksService.findOwner).toHaveBeenCalled();
       expect(webhooksService.update).toHaveBeenCalledWith('wh-uuid-1', dto);
     });
 
     it('debe lanzar NotFoundException si no pertenece al tenant', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'other-tenant' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'other-tenant',
+      } as any);
 
       await expect(
         controller.update('wh-uuid-1', dto, tenantUser),
@@ -315,7 +312,9 @@ describe('WebhooksController', () => {
     });
 
     it('debe validar ownership antes de eliminar para no-SUPERADMIN', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-1' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-1',
+      } as any);
       webhooksService.delete.mockResolvedValue({
         ...mockWebhookResponse,
         activo: false,
@@ -323,15 +322,15 @@ describe('WebhooksController', () => {
 
       await controller.delete('wh-uuid-1', tenantUser);
 
-      expect(db.queryOne).toHaveBeenCalled();
+      expect(webhooksService.findOwner).toHaveBeenCalled();
     });
 
     it('debe lanzar NotFoundException si no pertenece al tenant', async () => {
-      db.queryOne.mockResolvedValue(null);
+      webhooksService.findOwner.mockResolvedValue(undefined);
 
-      await expect(
-        controller.delete('wh-uuid-1', tenantUser),
-      ).rejects.toThrow(NotFoundException);
+      await expect(controller.delete('wh-uuid-1', tenantUser)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
@@ -344,22 +343,29 @@ describe('WebhooksController', () => {
         secreto: 'whsec_newregenerated',
       });
 
-      const result = await controller.regenerateSecret('wh-uuid-1', superadminUser);
+      const result = await controller.regenerateSecret(
+        'wh-uuid-1',
+        superadminUser,
+      );
 
       expect(result.secreto).toBe('whsec_newregenerated');
     });
 
     it('debe validar ownership antes de regenerar para no-SUPERADMIN', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-1' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-1',
+      } as any);
       webhooksService.regenerateSecret.mockResolvedValue(mockWebhookResponse);
 
       await controller.regenerateSecret('wh-uuid-1', tenantUser);
 
-      expect(db.queryOne).toHaveBeenCalled();
+      expect(webhooksService.findOwner).toHaveBeenCalled();
     });
 
     it('debe lanzar NotFoundException si no pertenece al tenant', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'other' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'other',
+      } as any);
 
       await expect(
         controller.regenerateSecret('wh-uuid-1', tenantUser),
@@ -373,7 +379,12 @@ describe('WebhooksController', () => {
     it('debe retornar logs paginados para SUPERADMIN', async () => {
       webhooksService.getLogs.mockResolvedValue(mockLogsResponse);
 
-      const result = await controller.getLogs('wh-uuid-1', superadminUser, 1, 50);
+      const result = await controller.getLogs(
+        'wh-uuid-1',
+        superadminUser,
+        1,
+        50,
+      );
 
       expect(result.total).toBe(1);
       expect(result.data).toHaveLength(1);
@@ -390,21 +401,25 @@ describe('WebhooksController', () => {
     });
 
     it('debe validar ownership antes de obtener logs para no-SUPERADMIN', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'tenant-uuid-1' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'tenant-uuid-1',
+      } as any);
       webhooksService.getLogs.mockResolvedValue(mockLogsResponse);
 
       await controller.getLogs('wh-uuid-1', tenantUser, 2, 10);
 
-      expect(db.queryOne).toHaveBeenCalled();
+      expect(webhooksService.findOwner).toHaveBeenCalled();
       expect(webhooksService.getLogs).toHaveBeenCalledWith('wh-uuid-1', 2, 10);
     });
 
     it('debe lanzar NotFoundException si no pertenece al tenant', async () => {
-      db.queryOne.mockResolvedValue({ tenant_id: 'other' } as any);
+      webhooksService.findOwner.mockResolvedValue({
+        tenant_id: 'other',
+      } as any);
 
-      await expect(
-        controller.getLogs('wh-uuid-1', tenantUser),
-      ).rejects.toThrow(NotFoundException);
+      await expect(controller.getLogs('wh-uuid-1', tenantUser)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

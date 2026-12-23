@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "maxWorkers": 1,
+  "testRegex": "db/.*\\.db-spec\\.ts$",
+  "globalSetup": "./db/global-setup.ts",
+  "setupFilesAfterEnv": ["./db/isolate.ts"],
+  "globalTeardown": "./db/global-teardown.ts",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  }
+}

@@ -31,6 +31,9 @@ CREATE SCHEMA IF NOT EXISTS public;
 
 COMMENT ON SCHEMA public IS 'standard public schema';
 
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
+
 
 --
 -- Name: user_role; Type: TYPE; Schema: public; Owner: -

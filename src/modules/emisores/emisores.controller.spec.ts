@@ -1,5 +1,9 @@
 import { Test } from '@nestjs/testing';
-import { NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { EmisoresController } from './emisores.controller';
 import { EmisoresService } from './emisores.service';
 import {
@@ -102,7 +106,9 @@ describe('EmisoresController', () => {
     });
 
     it('debe listar solo emisores del tenant si el usuario no es SUPERADMIN', async () => {
-      emisoresService.findAllByTenant.mockResolvedValueOnce(mockPaginatedResponse);
+      emisoresService.findAllByTenant.mockResolvedValueOnce(
+        mockPaginatedResponse,
+      );
 
       const result = await controller.findAll(query, tenantUser);
 
@@ -189,6 +195,16 @@ describe('EmisoresController', () => {
       expect(dtoWithTenant.tenantId).toBe('custom-tenant');
     });
 
+    it('rechaza a un usuario sin tenant y no crea nada', async () => {
+      const sinTenant = { ...tenantUser, tenantId: null };
+      for (const tenantId of [undefined, 'custom-tenant']) {
+        await expect(
+          controller.create({ ...createDto, tenantId }, sinTenant),
+        ).rejects.toThrow(ForbiddenException);
+      }
+      expect(emisoresService.create).not.toHaveBeenCalled();
+    });
+
     it('debe propagar BadRequestException si el RUC ya existe', async () => {
       emisoresService.create.mockRejectedValueOnce(
         new BadRequestException('Ya existe un emisor con RUC 1712345678001'),
@@ -214,13 +230,20 @@ describe('EmisoresController', () => {
         razonSocial: 'Empresa Updated S.A.',
       });
 
-      const result = await controller.update('emisor-uuid-1', updateDto, tenantUser);
+      const result = await controller.update(
+        'emisor-uuid-1',
+        updateDto,
+        tenantUser,
+      );
 
       expect(emisoresService.findOneSecured).toHaveBeenCalledWith(
         'emisor-uuid-1',
         tenantUser,
       );
-      expect(emisoresService.update).toHaveBeenCalledWith('emisor-uuid-1', updateDto);
+      expect(emisoresService.update).toHaveBeenCalledWith(
+        'emisor-uuid-1',
+        updateDto,
+      );
       expect(result.razonSocial).toBe('Empresa Updated S.A.');
     });
 

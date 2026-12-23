@@ -35,6 +35,9 @@ services:
     image: redis:7-alpine
     container_name: open-api-redis
     restart: unless-stopped
+    environment:
+      # redis-cli usa esta variable para autenticarse durante el healthcheck.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-}
     command: >
       /bin/sh -c '
       if [ -n "${REDIS_PASSWORD:-}" ]; then

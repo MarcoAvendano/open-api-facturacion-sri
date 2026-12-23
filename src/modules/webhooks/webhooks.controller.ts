@@ -9,6 +9,7 @@ import {
   Query,
   Logger,
   NotFoundException,
+  ForbiddenException,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import {
@@ -20,7 +21,6 @@ import {
 } from '@nestjs/swagger';
 import { WebhooksService } from './webhooks.service';
 import { EmisoresService } from '../emisores/emisores.service';
-import { DatabaseService } from '../../database/database.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import {
@@ -40,7 +40,6 @@ export class WebhooksController {
   constructor(
     private readonly webhooksService: WebhooksService,
     private readonly emisoresService: EmisoresService,
-    private readonly db: DatabaseService,
   ) {}
 
   private async validateWebhookOwnership(
@@ -48,10 +47,7 @@ export class WebhooksController {
     user: JwtPayload,
   ): Promise<void> {
     if (user.rol === UserRole.SUPERADMIN) return;
-    const row = await this.db.queryOne<{ tenant_id: string | null }>(
-      `SELECT tenant_id FROM webhook_configs WHERE id = $1`,
-      [webhookId],
-    );
+    const row = await this.webhooksService.findOwner(webhookId);
     if (!row || !row.tenant_id || row.tenant_id !== user.tenantId) {
       throw new NotFoundException(`Webhook con ID ${webhookId} no encontrado`);
     }
@@ -134,6 +130,12 @@ export class WebhooksController {
     @Body() dto: CreateWebhookDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<WebhookResponseDto> {
+    // Sin tenant el webhook es global y recibe los eventos de todos
+    if (user.rol !== UserRole.SUPERADMIN && !user.tenantId) {
+      throw new ForbiddenException(
+        'Solo SUPERADMIN puede crear webhooks sin tenant',
+      );
+    }
     // Si se especifica emisorId, validar acceso tenant
     if (dto.emisorId) {
       await this.emisoresService.validateEmisorAccess(dto.emisorId, user);

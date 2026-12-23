@@ -79,7 +79,11 @@ export function calcularDiasHabilesEcuador(inicio: Date, fin: Date): number {
  */
 export function siguienteDiaHabil(date: Date): Date {
   const result = new Date(date);
-  while (result.getDay() === 0 || result.getDay() === 6 || esFeriadoEcuador(result)) {
+  while (
+    result.getDay() === 0 ||
+    result.getDay() === 6 ||
+    esFeriadoEcuador(result)
+  ) {
     result.setDate(result.getDate() + 1);
   }
   return result;

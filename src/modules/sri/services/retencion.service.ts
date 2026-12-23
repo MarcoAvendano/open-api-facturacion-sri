@@ -16,6 +16,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class RetencionService {
@@ -124,7 +125,7 @@ export class RetencionService {
       this.logger.log('XML de comprobante de retención generado');
 
       // Verify emisor has certificate in database
-      if (!emisor || !emisor.certificado_p12) {
+      if (!emisor || !emisor.tiene_p12) {
         throw new BadRequestException(
           `El emisor ${dto.emisor.ruc} no tiene certificado P12 configurado. ` +
             `Use el endpoint /certificates/upload-cert para subir el certificado.`,
@@ -171,25 +172,18 @@ export class RetencionService {
       }
 
       // Emit events for webhooks
-      if (resultado.success) {
-        this.eventEmitter.emit('comprobante.autorizado', {
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
           claveAcceso,
-          emisorRuc: dto.emisor.ruc,
           tipoComprobante: TipoComprobante.COMPROBANTE_RETENCION,
-          numeroAutorizacion: resultado.numeroAutorizacion,
-          fechaAutorizacion: resultado.fechaAutorizacion,
-          timestamp: new Date(),
-        });
-      } else {
-        this.eventEmitter.emit('comprobante.rechazado', {
-          claveAcceso,
+          secuencial,
           emisorRuc: dto.emisor.ruc,
-          tipoComprobante: TipoComprobante.COMPROBANTE_RETENCION,
-          estado: resultado.estado,
-          mensajes: resultado.mensajes,
           timestamp: new Date(),
-        });
-      }
+        },
+        resultado,
+      );
 
       return this.mapResultToRetencionResponse(resultado);
     } catch (error) {
@@ -217,7 +211,7 @@ export class RetencionService {
     resultado: SriOperationResult,
   ): Promise<void> {
     try {
-      await this.repository.executeInTransaction(async (client) => {
+      await this.repository.executeInTransaction(async (tx) => {
         // 1. Create main comprobante record
         const comprobante = await this.repository.createComprobante(
           {
@@ -238,7 +232,7 @@ export class RetencionService {
             receptor_razon_social: dto.sujetoRetenido.razonSocial,
             receptor_email: dto.sujetoRetenido.email,
           },
-          client,
+          tx,
         );
 
         this.logger.log(`Retención creada con ID: ${comprobante.id}`);
@@ -246,26 +240,28 @@ export class RetencionService {
         // 2. Create retenciones in comprobante_retenciones table
         if (retencion.impuestos && retencion.impuestos.length > 0) {
           for (const imp of retencion.impuestos) {
-            await client.query(
-              `INSERT INTO comprobante_retenciones 
-               (comprobante_id, codigo, codigo_retencion, base_imponible, porcentaje_retener, valor_retenido, 
-                cod_doc_sustento, num_doc_sustento, fecha_emision_doc_sustento, 
-                total_sin_impuestos, importe_total, pago_loc_ext)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            await this.repository.createRetenciones(
               [
-                comprobante.id,
-                imp.codigo,
-                imp.codigoRetencion,
-                imp.baseImponible,
-                imp.porcentajeRetener,
-                imp.valorRetenido,
-                imp.codDocSustento,
-                imp.numDocSustento,
-                imp.fechaEmisionDocSustento?.split('/').reverse().join('-'),
-                imp.totalSinImpuestos,
-                imp.importeTotal,
-                imp.pagoLocExt,
+                {
+                  comprobante_id: comprobante.id,
+                  codigo: imp.codigo,
+                  codigo_retencion: imp.codigoRetencion,
+                  base_imponible: imp.baseImponible,
+                  porcentaje_retener: imp.porcentajeRetener,
+                  valor_retenido: imp.valorRetenido,
+                  cod_doc_sustento: imp.codDocSustento,
+                  num_doc_sustento: imp.numDocSustento,
+                  fecha_emision_doc_sustento: imp.fechaEmisionDocSustento
+                    ?.split('/')
+                    .reverse()
+                    .join('-'),
+                  total_sin_impuestos: imp.totalSinImpuestos,
+                  importe_total: imp.importeTotal,
+                  // La columna tiene valor por defecto: sin dato queda NULL
+                  pago_loc_ext: imp.pagoLocExt ?? null,
+                },
               ],
+              tx,
             );
           }
         }
@@ -286,20 +282,24 @@ export class RetencionService {
         );
         await this.repository.saveXml(
           {
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             xml_firmado_path: xmlPaths.firmadoPath,
             xml_autorizado_path: xmlPaths.autorizadoPath,
           },
-          client,
+          tx,
         );
 
         // 4. Create info adicional (from comprobante + SRI messages if rejected)
-        const infoAdicionalRecords: { comprobante_id: string; nombre: string; valor: string }[] = [];
+        const infoAdicionalRecords: {
+          comprobante_id: string;
+          nombre: string;
+          valor: string;
+        }[] = [];
 
         if (retencion.infoAdicional && retencion.infoAdicional.length > 0) {
           infoAdicionalRecords.push(
             ...retencion.infoAdicional.map((info) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               nombre: info.nombre,
               valor: info.valor,
             })),
@@ -314,7 +314,7 @@ export class RetencionService {
         ) {
           for (const msg of resultado.mensajes) {
             infoAdicionalRecords.push({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               nombre: `SRI_${msg.identificador || 'ERROR'}`,
               valor: `${msg.tipo || 'ERROR'}: ${msg.mensaje}`,
             });
@@ -322,10 +322,7 @@ export class RetencionService {
         }
 
         if (infoAdicionalRecords.length > 0) {
-          await this.repository.createInfoAdicional(
-            infoAdicionalRecords,
-            client,
-          );
+          await this.repository.createInfoAdicional(infoAdicionalRecords, tx);
         }
 
         this.logger.log(`Retención ${claveAcceso} persistida correctamente`);
@@ -431,7 +428,8 @@ export class RetencionService {
     }
 
     // Resolución NAC-DGERCGC26-00000027: RUC del proveedor del sistema
-    const infoAdicionalFinal = await this.base.injectProveedorRucInfoAdicional(infoAdicional);
+    const infoAdicionalFinal =
+      await this.base.injectProveedorRucInfoAdicional(infoAdicional);
 
     if (infoAdicionalFinal.length > 0) {
       retencion.infoAdicional = infoAdicionalFinal;

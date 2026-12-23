@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { XmlSignerService } from './xml-signer.service';
-import { DatabaseService } from '../../../database';
+import { EmisoresRepository } from '../../emisores/emisores.repository';
 import { EncryptionService } from '../../../common/services/encryption.service';
 
 // ── Mocks de módulos externos ──────────────────────────────────
@@ -43,11 +43,17 @@ jest.mock('node-forge', () => {
         pkcs8ShroudedKeyBag: '1.2.840.113549.1.12.10.1.2',
         certBag: '1.2.840.113549.1.12.10.1.3',
       },
-      privateKeyToPem: jest.fn(() => '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKjQ\n-----END RSA PRIVATE KEY-----'),
+      privateKeyToPem: jest.fn(
+        () =>
+          '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKjQ\n-----END RSA PRIVATE KEY-----',
+      ),
       privateKeyFromPem: jest.fn(() => mockPrivateKey),
       privateKeyToAsn1: jest.fn(() => 'priv-asn1'),
       wrapRsaPrivateKey: jest.fn(() => 'wrapped-key'),
-      privateKeyInfoToPem: jest.fn(() => '-----BEGIN PRIVATE KEY-----\nMIIBVgIBADAN\n-----END PRIVATE KEY-----'),
+      privateKeyInfoToPem: jest.fn(
+        () =>
+          '-----BEGIN PRIVATE KEY-----\nMIIBVgIBADAN\n-----END PRIVATE KEY-----',
+      ),
       certificateToAsn1: jest.fn(() => 'cert-asn1'),
     },
   };
@@ -77,7 +83,9 @@ jest.mock('xml-core', () => ({
 jest.mock('xmldom', () => {
   const mockElement = {
     hasAttribute: jest.fn(() => true),
-    getAttribute: jest.fn((attr: string) => (attr === 'Id' ? 'comprobante' : '')),
+    getAttribute: jest.fn((attr: string) =>
+      attr === 'Id' ? 'comprobante' : '',
+    ),
     setAttribute: jest.fn(),
     appendChild: jest.fn(),
     nodeName: 'factura',
@@ -89,7 +97,9 @@ jest.mock('xmldom', () => {
       })),
     })),
     XMLSerializer: jest.fn(() => ({
-      serializeToString: jest.fn(() => '<factura Id="comprobante"><ds:Signature/></factura>'),
+      serializeToString: jest.fn(
+        () => '<factura Id="comprobante"><ds:Signature/></factura>',
+      ),
     })),
   };
 });
@@ -97,7 +107,10 @@ jest.mock('xmldom', () => {
 jest.mock('@peculiar/webcrypto', () => ({
   Crypto: jest.fn(() => ({
     subtle: {
-      importKey: jest.fn().mockResolvedValue({ type: 'private', algorithm: { name: 'RSASSA-PKCS1-v1_5' } }),
+      importKey: jest.fn().mockResolvedValue({
+        type: 'private',
+        algorithm: { name: 'RSASSA-PKCS1-v1_5' },
+      }),
     },
   })),
 }));
@@ -124,10 +137,12 @@ jest.mock('../../../common/utils/storage-paths', () => ({
 describe('XmlSignerService', () => {
   let service: XmlSignerService;
   let configService: jest.Mocked<ConfigService>;
-  let db: jest.Mocked<DatabaseService>;
+  let repository: jest.Mocked<EmisoresRepository>;
   let encryptionService: jest.Mocked<EncryptionService>;
+  let decrypt: jest.Mock;
 
   beforeEach(async () => {
+    decrypt = jest.fn().mockResolvedValue('decrypted-password');
     const moduleRef = await Test.createTestingModule({
       providers: [
         XmlSignerService,
@@ -142,15 +157,15 @@ describe('XmlSignerService', () => {
           },
         },
         {
-          provide: DatabaseService,
+          provide: EmisoresRepository,
           useValue: {
-            queryOne: jest.fn(),
+            findCertificadoActivoByRuc: jest.fn(),
           },
         },
         {
           provide: EncryptionService,
           useValue: {
-            decrypt: jest.fn().mockResolvedValue('decrypted-password'),
+            decrypt,
           },
         },
       ],
@@ -158,7 +173,7 @@ describe('XmlSignerService', () => {
 
     service = moduleRef.get<XmlSignerService>(XmlSignerService);
     configService = moduleRef.get(ConfigService);
-    db = moduleRef.get(DatabaseService);
+    repository = moduleRef.get(EmisoresRepository);
     encryptionService = moduleRef.get(EncryptionService);
   });
 
@@ -182,7 +197,10 @@ describe('XmlSignerService', () => {
     });
 
     it('debe retornar true despues de cargar certificado desde buffer', async () => {
-      await service.loadCertificateFromBuffer(Buffer.from('fake-p12'), 'password123');
+      await service.loadCertificateFromBuffer(
+        Buffer.from('fake-p12'),
+        'password123',
+      );
       expect(service.isCertificateLoaded()).toBe(true);
     });
   });
@@ -191,7 +209,10 @@ describe('XmlSignerService', () => {
 
   describe('loadCertificateFromBuffer', () => {
     it('debe cargar certificado P12 desde buffer correctamente', async () => {
-      await service.loadCertificateFromBuffer(Buffer.from('fake-p12'), 'password123');
+      await service.loadCertificateFromBuffer(
+        Buffer.from('fake-p12'),
+        'password123',
+      );
       expect(service.isCertificateLoaded()).toBe(true);
     });
 
@@ -207,7 +228,9 @@ describe('XmlSignerService', () => {
 
       await expect(
         service.loadCertificateFromBuffer(Buffer.from('bad-p12'), 'pass'),
-      ).rejects.toThrow('No se encontró clave privada o certificado en el archivo P12');
+      ).rejects.toThrow(
+        'No se encontró clave privada o certificado en el archivo P12',
+      );
     });
   });
 
@@ -253,14 +276,16 @@ describe('XmlSignerService', () => {
   describe('signXml', () => {
     it('debe firmar XML cuando hay certificado global cargado', async () => {
       await service.loadCertificateFromBuffer(Buffer.from('fake-p12'), 'pass');
-      const result = await service.signXml('<factura Id="comprobante"></factura>');
+      const result = await service.signXml(
+        '<factura Id="comprobante"></factura>',
+      );
       expect(result).toContain('<ds:Signature/>');
     });
 
     it('debe lanzar error cuando no hay certificado global cargado', async () => {
-      await expect(
-        service.signXml('<factura></factura>'),
-      ).rejects.toThrow('No hay certificado cargado');
+      await expect(service.signXml('<factura></factura>')).rejects.toThrow(
+        'No hay certificado cargado',
+      );
     });
   });
 
@@ -270,10 +295,11 @@ describe('XmlSignerService', () => {
     const mockEmisor = {
       certificado_nombre: 'certificado_test.p12',
       certificado_password_encrypted: 'encrypted:password',
+      certificado_updated_at: null,
     };
 
     it('debe cargar certificado desde BD y cachearlo', async () => {
-      db.queryOne.mockResolvedValue(mockEmisor as any);
+      repository.findCertificadoActivoByRuc.mockResolvedValue(mockEmisor);
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -281,15 +307,16 @@ describe('XmlSignerService', () => {
       const result = await service.loadEmisorCertificate('0924383631001');
       expect(result.privateKey).toBeDefined();
       expect(result.certificate).toBeDefined();
-      expect(db.queryOne).toHaveBeenCalledWith(
-        expect.stringContaining('FROM emisores'),
-        ['0924383631001'],
+      expect(repository.findCertificadoActivoByRuc).toHaveBeenCalledWith(
+        '0924383631001',
       );
-      expect(encryptionService.decrypt).toHaveBeenCalledWith('encrypted:password');
+      expect(encryptionService.decrypt).toHaveBeenCalledWith(
+        'encrypted:password',
+      );
     });
 
     it('debe retornar certificado desde cache en segunda llamada', async () => {
-      db.queryOne.mockResolvedValue(mockEmisor as any);
+      repository.findCertificadoActivoByRuc.mockResolvedValue(mockEmisor);
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -297,11 +324,55 @@ describe('XmlSignerService', () => {
       await service.loadEmisorCertificate('0924383631001');
       await service.loadEmisorCertificate('0924383631001');
 
-      expect(db.queryOne).toHaveBeenCalledTimes(1);
+      // La referencia se consulta siempre; el P12 se procesa una sola vez.
+      expect(repository.findCertificadoActivoByRuc).toHaveBeenCalledTimes(2);
+      expect(decrypt).toHaveBeenCalledTimes(1);
+      expect(
+        jest.requireMock<{ readFileSync: jest.Mock }>('fs').readFileSync,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    const referencia = {
+      certificado_nombre: 'uno.p12',
+      certificado_password_encrypted: 'iv:uno',
+      certificado_updated_at: new Date('2026-01-01'),
+    };
+
+    it('deja de firmar con la clave cacheada al eliminar el certificado', async () => {
+      repository.findCertificadoActivoByRuc.mockResolvedValue(referencia);
+      await service.loadEmisorCertificate('0924383631001');
+
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
+        certificado_nombre: null,
+        certificado_password_encrypted: null,
+        certificado_updated_at: null,
+      });
+
+      await expect(
+        service.signXmlForEmisor('<factura/>', '0924383631001'),
+      ).rejects.toThrow('no tiene certificado configurado');
+    });
+
+    it.each([
+      ['reemplazar', { certificado_nombre: 'dos.p12' }],
+      ['cambiar la contraseña', { certificado_password_encrypted: 'iv:dos' }],
+      ['revincular', { certificado_updated_at: new Date('2026-02-02') }],
+    ])('recarga el certificado al %s', async (_caso, cambio) => {
+      repository.findCertificadoActivoByRuc.mockResolvedValue(referencia);
+      await service.loadEmisorCertificate('0924383631001');
+
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
+        ...referencia,
+        ...cambio,
+      });
+      await service.loadEmisorCertificate('0924383631001');
+      await service.loadEmisorCertificate('0924383631001');
+
+      expect(decrypt).toHaveBeenCalledTimes(2);
     });
 
     it('debe lanzar error cuando el emisor no tiene certificado configurado', async () => {
-      db.queryOne.mockResolvedValue(null as any);
+      repository.findCertificadoActivoByRuc.mockResolvedValue(undefined);
 
       await expect(
         service.loadEmisorCertificate('0924383631001'),
@@ -309,10 +380,11 @@ describe('XmlSignerService', () => {
     });
 
     it('debe lanzar error cuando el emisor no tiene certificado_nombre', async () => {
-      db.queryOne.mockResolvedValue({
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
         certificado_nombre: null,
         certificado_password_encrypted: 'encrypted',
-      } as any);
+        certificado_updated_at: null,
+      });
 
       await expect(
         service.loadEmisorCertificate('0924383631001'),
@@ -320,7 +392,7 @@ describe('XmlSignerService', () => {
     });
 
     it('debe lanzar error cuando el archivo del certificado no existe en filesystem', async () => {
-      db.queryOne.mockResolvedValue(mockEmisor as any);
+      repository.findCertificadoActivoByRuc.mockResolvedValue(mockEmisor);
       const fs = require('fs');
       fs.existsSync.mockReturnValue(false);
 
@@ -330,7 +402,7 @@ describe('XmlSignerService', () => {
     });
 
     it('debe recargar certificado cuando el cache ha expirado', async () => {
-      db.queryOne.mockResolvedValue(mockEmisor as any);
+      repository.findCertificadoActivoByRuc.mockResolvedValue(mockEmisor);
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -339,12 +411,14 @@ describe('XmlSignerService', () => {
       await service.loadEmisorCertificate('0924383631001');
 
       // Simular expiración de cache modificando el timestamp
-      const cached = (service as any).emisorCertificateCache.get('0924383631001');
+      const cached = (service as any).emisorCertificateCache.get(
+        '0924383631001',
+      );
       cached.loadedAt = Date.now() - 4000000; // > TTL (1h)
 
       // Segunda carga debe recargar
       await service.loadEmisorCertificate('0924383631001');
-      expect(db.queryOne).toHaveBeenCalledTimes(2);
+      expect(decrypt).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -352,10 +426,11 @@ describe('XmlSignerService', () => {
 
   describe('signXmlForEmisor', () => {
     it('debe firmar XML usando certificado del emisor desde BD', async () => {
-      db.queryOne.mockResolvedValue({
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
         certificado_nombre: 'cert.p12',
         certificado_password_encrypted: 'encrypted',
-      } as any);
+        certificado_updated_at: null,
+      });
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -368,10 +443,11 @@ describe('XmlSignerService', () => {
     });
 
     it('debe lanzar error cuando el XML no tiene elemento raiz', async () => {
-      db.queryOne.mockResolvedValue({
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
         certificado_nombre: 'cert.p12',
         certificado_password_encrypted: 'encrypted',
-      } as any);
+        certificado_updated_at: null,
+      });
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -391,10 +467,11 @@ describe('XmlSignerService', () => {
 
   describe('clearEmisorCache', () => {
     it('debe limpiar cache de un emisor especifico', async () => {
-      db.queryOne.mockResolvedValue({
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
         certificado_nombre: 'cert.p12',
         certificado_password_encrypted: 'encrypted',
-      } as any);
+        certificado_updated_at: null,
+      });
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -402,18 +479,19 @@ describe('XmlSignerService', () => {
       await service.loadEmisorCertificate('0924383631001');
       service.clearEmisorCache('0924383631001');
 
-      // Segunda llamada debe ir a BD de nuevo
+      // Segunda llamada debe procesar el P12 de nuevo
       await service.loadEmisorCertificate('0924383631001');
-      expect(db.queryOne).toHaveBeenCalledTimes(2);
+      expect(decrypt).toHaveBeenCalledTimes(2);
     });
   });
 
   describe('clearAllCache', () => {
     it('debe limpiar cache de todos los emisores', async () => {
-      db.queryOne.mockResolvedValue({
+      repository.findCertificadoActivoByRuc.mockResolvedValue({
         certificado_nombre: 'cert.p12',
         certificado_password_encrypted: 'encrypted',
-      } as any);
+        certificado_updated_at: null,
+      });
       const fs = require('fs');
       fs.existsSync.mockReturnValue(true);
       fs.readFileSync.mockReturnValue(Buffer.from('fake-p12'));
@@ -426,7 +504,7 @@ describe('XmlSignerService', () => {
       await service.loadEmisorCertificate('0924383631001');
       await service.loadEmisorCertificate('0991234567001');
 
-      expect(db.queryOne).toHaveBeenCalledTimes(4);
+      expect(decrypt).toHaveBeenCalledTimes(4);
     });
   });
 

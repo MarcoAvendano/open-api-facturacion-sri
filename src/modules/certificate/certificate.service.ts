@@ -103,9 +103,13 @@ export class CertificateService {
   }
 
   /**
-   * List all certificates with optional pagination
+   * List all certificates with optional pagination.
+   * With `only`, files outside that set do not exist for the caller.
    */
-  listCertificates(options: { page?: number; limit?: number } = {}): {
+  listCertificates(
+    options: { page?: number; limit?: number } = {},
+    only?: ReadonlySet<string>,
+  ): {
     certificates: CertificateInfo[];
     pagination: any;
     total: number;
@@ -114,6 +118,7 @@ export class CertificateService {
 
     const allCerts = readdirSync(this.certsDir)
       .filter((file) => file.toLowerCase().endsWith('.p12'))
+      .filter((file) => !only || only.has(file))
       .map((file) => {
         const stats = statSync(join(this.certsDir, file));
         return {

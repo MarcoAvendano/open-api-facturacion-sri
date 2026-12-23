@@ -38,4 +38,23 @@ export default tseslint.config(
       "prettier/prettier": ["error", { endOfLine: "auto" }],
     },
   },
+  {
+    // El acceso a la base pasa por los repositories (S33)
+    files: ['src/**/*.ts'],
+    ignores: ['src/database/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(pg|drizzle-orm/node-postgres)(/|$)',
+              message:
+                'Accede a la base desde un <modulo>.repository.ts con DatabaseService.orm o DatabaseService.transaction.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

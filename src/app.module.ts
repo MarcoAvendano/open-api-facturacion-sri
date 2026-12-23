@@ -3,9 +3,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { join } from 'path';
 
 import configuration from './config/configuration';
+import { staticMounts } from './common/files/static-mounts';
 
 // Common Services
 import { EncryptionModule } from './common/services/encryption.module';
@@ -65,29 +65,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     ServeStaticModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
-        const pdfDir = configService.get<string>('directories.pdfs')!;
-        return [
-          {
-            rootPath: join(pdfDir, 'con_firma'),
-            serveRoot: '/pdfs/con_firma',
-          },
-          {
-            rootPath: join(pdfDir, 'others'),
-            serveRoot: '/pdfs/others',
-          },
-          {
-            rootPath: join(pdfDir, 'documents'),
-            serveRoot: '/pdfs/documents',
-          },
-          {
-            rootPath: pdfDir,
-            serveRoot: '/pdfs',
-          },
-          {
-            rootPath: join(pdfDir, 'images'),
-            serveRoot: '/images',
-          },
-        ];
+        return staticMounts(configService.get<string>('directories.pdfs')!);
       },
       inject: [ConfigService],
     }),
@@ -143,4 +121,3 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
   ],
 })
 export class AppModule {}
-

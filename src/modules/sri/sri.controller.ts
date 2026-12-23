@@ -10,12 +10,13 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
-  NotFoundException,
   BadRequestException,
+  NotFoundException,
   ForbiddenException,
   UseInterceptors,
   UploadedFile,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -27,11 +28,11 @@ import {
   ApiBody,
   ApiBearerAuth,
   ApiConsumes,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -69,6 +70,7 @@ export class SriController {
     private readonly emisoresService: EmisoresService,
     private readonly configService: ConfigService,
     private readonly rideService: RideService,
+    private readonly ownerService: EventOwnerService,
   ) {}
 
   /**
@@ -84,6 +86,40 @@ export class SriController {
     await this.emisoresService.validateRucAccess(rucEmisor, user);
   }
 
+  /**
+   * Solo SUPERADMIN y el tenant dueño del emisor pueden anular. Más estricto
+   * que `validateRucAccess`: sin dueño conocido o sin tenant, solo SUPERADMIN.
+   */
+  private async puedeAnular(
+    claveAcceso: string,
+    user: JwtPayload,
+  ): Promise<boolean> {
+    if (user.rol === UserRole.SUPERADMIN) return true;
+    if (!user.tenantId) return false;
+    const owner = await this.ownerService.resolve({ claveAcceso });
+    return owner?.tenantId === user.tenantId;
+  }
+
+  private async validateAnulacionAccess(
+    claveAcceso: string,
+    user: JwtPayload,
+  ): Promise<void> {
+    await this.validateClaveAccesoAccess(claveAcceso, user);
+    if (!(await this.puedeAnular(claveAcceso, user))) {
+      throw new ForbiddenException('No tienes acceso a este emisor');
+    }
+  }
+
+  /** Una solicitud ajena responde igual que una inexistente. */
+  private async findSolicitudAnulacion(solicitudId: string, user: JwtPayload) {
+    const solicitud =
+      await this.sriService.consultarSolicitudAnulacion(solicitudId);
+    if (!(await this.puedeAnular(solicitud.comprobanteClaveAcceso, user))) {
+      throw new BadRequestException(`Solicitud ${solicitudId} no encontrada`);
+    }
+    return solicitud;
+  }
+
   @Post('emitir/factura')
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // 10 facturas/min por IP
@@ -94,12 +130,14 @@ export class SriController {
   @ApiBody({ type: CreateFacturaDto })
   @ApiResponse({
     status: 201,
-    description: 'Factura encolada para procesamiento asíncrono (según configuración del servidor)',
+    description:
+      'Factura encolada para procesamiento asíncrono (según configuración del servidor)',
     type: EmisionEncoladaResponseDto,
   })
   @ApiResponse({
     status: 200,
-    description: 'Factura procesada sincronamente (según configuración del servidor)',
+    description:
+      'Factura procesada sincronamente (según configuración del servidor)',
     type: FacturaResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos' })
@@ -122,12 +160,14 @@ export class SriController {
   @ApiBody({ type: CreateNotaCreditoDto })
   @ApiResponse({
     status: 201,
-    description: 'Nota de crédito encolada para procesamiento asíncrono (según configuración)',
+    description:
+      'Nota de crédito encolada para procesamiento asíncrono (según configuración)',
     type: EmisionEncoladaResponseDto,
   })
   @ApiResponse({
     status: 200,
-    description: 'Nota de crédito procesada sincronamente (según configuración)',
+    description:
+      'Nota de crédito procesada sincronamente (según configuración)',
     type: NotaCreditoResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos' })
@@ -149,7 +189,8 @@ export class SriController {
   @ApiBody({ type: CreateNotaDebitoDto })
   @ApiResponse({
     status: 201,
-    description: 'Nota de débito encolada para procesamiento asíncrono (según configuración)',
+    description:
+      'Nota de débito encolada para procesamiento asíncrono (según configuración)',
     type: EmisionEncoladaResponseDto,
   })
   @ApiResponse({
@@ -176,7 +217,8 @@ export class SriController {
   @ApiBody({ type: CreateRetencionDto })
   @ApiResponse({
     status: 201,
-    description: 'Retención encolada para procesamiento asíncrono (según configuración)',
+    description:
+      'Retención encolada para procesamiento asíncrono (según configuración)',
     type: EmisionEncoladaResponseDto,
   })
   @ApiResponse({
@@ -203,12 +245,14 @@ export class SriController {
   @ApiBody({ type: CreateGuiaRemisionDto })
   @ApiResponse({
     status: 201,
-    description: 'Guía de remisión encolada para procesamiento asíncrono (según configuración)',
+    description:
+      'Guía de remisión encolada para procesamiento asíncrono (según configuración)',
     type: EmisionEncoladaResponseDto,
   })
   @ApiResponse({
     status: 200,
-    description: 'Guía de remisión procesada sincronamente (según configuración)',
+    description:
+      'Guía de remisión procesada sincronamente (según configuración)',
     type: GuiaRemisionResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos' })
@@ -354,11 +398,12 @@ export class SriController {
       if (query.rucEmisor) {
         // Validar que el rucEmisor pertenece al tenant del usuario
         await this.emisoresService.validateRucAccess(query.rucEmisor, user);
-      } else if (user.tenantId) {
-        // Sin rucEmisor explícito: restringir a emisores del tenant
-        const emisoresDelTenant = await this.emisoresService.findByTenantId(
-          user.tenantId,
-        );
+      } else {
+        // Sin rucEmisor explícito: restringir a emisores del tenant. Sin
+        // tenant no hay ninguno propio
+        const emisoresDelTenant = user.tenantId
+          ? await this.emisoresService.findByTenantId(user.tenantId)
+          : [];
         if (!emisoresDelTenant || emisoresDelTenant.length === 0) {
           return {
             data: [],
@@ -402,7 +447,9 @@ export class SriController {
     if (!result) {
       throw new NotFoundException(`Comprobante ${claveAcceso} no encontrado`);
     }
-    return result;
+    // El DTO declara texto donde llegan fechas y columnas opcionales; el JSON
+    // de la respuesta no cambia
+    return result as unknown as ComprobanteDetalladoDto;
   }
 
   @Get('comprobantes/:claveAcceso/xml')
@@ -438,7 +485,8 @@ export class SriController {
   @Get('comprobantes/:claveAcceso/ride')
   @ApiOperation({
     summary: 'Descargar RIDE (PDF) del comprobante',
-    description: 'Genera y descarga el RIDE (Representaciin Impresa del Documento Electrnico) en PDF',
+    description:
+      'Genera y descarga el RIDE (Representaciin Impresa del Documento Electrnico) en PDF',
   })
   @ApiParam({
     name: 'claveAcceso',
@@ -483,7 +531,7 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<{ message: string; claveAcceso: string; estadoAnterior: string }> {
     this.logger.log(`PATCH /sri/comprobantes/${claveAcceso}/anular`);
-    await this.validateClaveAccesoAccess(claveAcceso, user);
+    await this.validateAnulacionAccess(claveAcceso, user);
     return this.sriService.anularComprobante(claveAcceso);
   }
 
@@ -501,7 +549,8 @@ export class SriController {
   @ApiResponse({ status: 200, description: 'Comprobante reenviado' })
   @ApiResponse({
     status: 400,
-    description: 'El comprobante no puede ser reenviado',
+    description:
+      'El comprobante no puede ser reenviado, o tiene una solicitud de anulación pendiente',
   })
   @ApiResponse({ status: 404, description: 'Comprobante no encontrado' })
   async reintentarComprobante(
@@ -619,9 +668,18 @@ export class SriController {
           'Debe especificar rucEmisor para sincronizar',
         );
       }
-      await this.emisoresService.validateRucAccess(body.rucEmisor, user);
+      const emisor = await this.emisoresService.validateRucAccess(
+        body.rucEmisor,
+        user,
+      );
+      // Por id: el RUC puede repetirse en otro tenant
+      return this.sriService.sincronizarConSri({
+        ...body,
+        emisorIds: [emisor.id],
+      });
     }
-    return this.sriService.sincronizarConSri(body);
+    // El cuerpo no se valida: `emisorIds` es interno y no puede venir de afuera
+    return this.sriService.sincronizarConSri({ ...body, emisorIds: undefined });
   }
 
   // ==========================================
@@ -635,16 +693,29 @@ export class SriController {
     description:
       'Crea una solicitud de anulación para retenciones, NC o ND. El receptor tiene 5 días hábiles para responder.',
   })
-  @ApiParam({ name: 'claveAcceso', description: 'Clave de acceso de 49 dígitos' })
+  @ApiParam({
+    name: 'claveAcceso',
+    description: 'Clave de acceso de 49 dígitos',
+  })
   @ApiResponse({ status: 201, description: 'Solicitud creada' })
-  @ApiResponse({ status: 400, description: 'El comprobante no requiere aceptación o no se puede anular' })
+  @ApiResponse({
+    status: 400,
+    description: 'El comprobante no requiere aceptación o no se puede anular',
+  })
   async crearSolicitudAnulacion(
     @Param('claveAcceso') claveAcceso: string,
     @Body() body: { motivo?: string },
     @CurrentUser() user: JwtPayload,
-  ): Promise<{ id: string; claveAcceso: string; estado: string; mensaje: string }> {
-    this.logger.log(`POST /sri/comprobantes/${claveAcceso}/solicitud-anulacion`);
-    await this.validateClaveAccesoAccess(claveAcceso, user);
+  ): Promise<{
+    id: string;
+    claveAcceso: string;
+    estado: string;
+    mensaje: string;
+  }> {
+    this.logger.log(
+      `POST /sri/comprobantes/${claveAcceso}/solicitud-anulacion`,
+    );
+    await this.validateAnulacionAccess(claveAcceso, user);
     return this.sriService.crearSolicitudAnulacion(claveAcceso, body.motivo);
   }
 
@@ -652,17 +723,35 @@ export class SriController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Responder solicitud de anulación (aceptar/rechazar)',
-    description: 'El receptor acepta o rechaza una solicitud de anulación.',
+    description:
+      'Registra la aceptación o el rechazo del receptor. Solo el tenant emisor y SUPERADMIN.',
   })
-  @ApiParam({ name: 'solicitudId', description: 'ID de la solicitud de anulación' })
+  @ApiParam({
+    name: 'solicitudId',
+    description: 'ID de la solicitud de anulación',
+  })
   @ApiResponse({ status: 200, description: 'Respuesta registrada' })
-  @ApiResponse({ status: 400, description: 'La solicitud ya fue respondida o expiró' })
+  @ApiResponse({
+    status: 400,
+    description: 'La solicitud ya fue respondida o expiró',
+  })
   async responderSolicitudAnulacion(
-    @Param('solicitudId') solicitudId: string,
+    @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
     @Body() dto: RespuestaAnulacionDto,
-  ): Promise<{ solicitudId: string; claveAcceso: string; estado: string; mensaje: string }> {
+    @CurrentUser() user: JwtPayload,
+  ): Promise<{
+    solicitudId: string;
+    claveAcceso: string;
+    estado: string;
+    mensaje: string;
+  }> {
     this.logger.log(`POST /sri/anulaciones/${solicitudId}/responder`);
-    return this.sriService.responderSolicitudAnulacion(solicitudId, dto.respuesta, dto.motivo);
+    await this.findSolicitudAnulacion(solicitudId, user);
+    return this.sriService.responderSolicitudAnulacion(
+      solicitudId,
+      dto.respuesta,
+      dto.motivo,
+    );
   }
 
   @Get('anulaciones/:solicitudId')
@@ -670,11 +759,15 @@ export class SriController {
     summary: 'Consultar estado de solicitud de anulación',
     description: 'Consulta el estado de una solicitud de anulación.',
   })
-  @ApiParam({ name: 'solicitudId', description: 'ID de la solicitud de anulación' })
+  @ApiParam({
+    name: 'solicitudId',
+    description: 'ID de la solicitud de anulación',
+  })
   @ApiResponse({ status: 200, description: 'Estado de la solicitud' })
   @ApiResponse({ status: 404, description: 'Solicitud no encontrada' })
   async consultarSolicitudAnulacion(
-    @Param('solicitudId') solicitudId: string,
+    @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
+    @CurrentUser() user: JwtPayload,
   ): Promise<{
     id: string;
     comprobanteClaveAcceso: string;
@@ -682,13 +775,13 @@ export class SriController {
     emisorRuc: string;
     receptorIdentificacion: string;
     estado: string;
-    motivoSolicitud?: string;
-    respuestaMotivo?: string;
-    respondidoAt?: string;
-    creadoAt: string;
+    motivoSolicitud: string | null;
+    respuestaMotivo: string | null;
+    respondidoAt: Date | null;
+    creadoAt: Date | null;
   }> {
     this.logger.log(`GET /sri/anulaciones/${solicitudId}`);
-    return this.sriService.consultarSolicitudAnulacion(solicitudId);
+    return this.findSolicitudAnulacion(solicitudId, user);
   }
 
   // ==========================================
@@ -713,9 +806,13 @@ export class SriController {
     errores: number;
     detalle: Array<{ claveAcceso: string; estado: string; error?: string }>;
   }> {
-    this.logger.log(`POST /sri/comprobantes/anulacion-masiva - ${body.clavesAcceso.length} comprobantes`);
+    this.logger.log(
+      `POST /sri/comprobantes/anulacion-masiva - ${body.clavesAcceso.length} comprobantes`,
+    );
     if (user.rol !== UserRole.SUPERADMIN) {
-      throw new ForbiddenException('La anulación masiva requiere rol SUPERADMIN');
+      throw new ForbiddenException(
+        'La anulación masiva requiere rol SUPERADMIN',
+      );
     }
     return this.sriService.anularMasivamente(body.clavesAcceso);
   }

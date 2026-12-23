@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { resolve } from 'path';
 import { requireEnv, resolveDir, ensureDir } from './env.utils';
 
@@ -70,6 +71,23 @@ export function sanitizeFilename(filename: string): string {
     .replace(/^_|_$/g, ''); // Remove leading/trailing underscores
 
   return sanitizedName + extension.toLowerCase();
+}
+
+/** Largo de `emisores.certificado_nombre`; también cabe en el filesystem. */
+const MAX_NOMBRE_CERTIFICADO = 255;
+
+/**
+ * Nombre único e impredecible para un certificado subido, para que nunca
+ * reemplace a otro. Termina en el original sanitizado (recortado por delante
+ * si no cabe) y siempre en `.p12`.
+ * @param originalName - Original filename
+ */
+export function generateCertificateFilename(originalName: string): string {
+  const sanitized = sanitizeFilename(originalName);
+  const suffix = sanitized.endsWith('.p12') ? sanitized : `${sanitized}.p12`;
+  const prefix = `${Date.now()}_${randomBytes(16).toString('hex')}_`;
+
+  return prefix + suffix.slice(-(MAX_NOMBRE_CERTIFICADO - prefix.length));
 }
 
 /**

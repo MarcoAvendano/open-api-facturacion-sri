@@ -7,28 +7,34 @@
 # -----------------------------
 FROM node:22-alpine AS builder
 
+# Pin the package manager version used by the repository lockfile.
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+
 # Set working directory
 WORKDIR /app
 
 # Copy package files first (for caching)
-COPY package*.json ./
+COPY package.json pnpm-lock.yaml ./
 
 # Install ALL dependencies (including devDependencies for build)
-RUN npm install --legacy-peer-deps
+RUN pnpm install --frozen-lockfile
 
 # Copy source code
 COPY . .
 
 # Build the application
-RUN npm run build
+RUN pnpm run build
 
 # Remove devDependencies after build
-RUN npm prune --production
+RUN pnpm prune --prod
 
 # -----------------------------
 # Stage 2: Production
 # -----------------------------
 FROM node:22-alpine AS production
+
+# Keep the runtime package manager aligned with the build stage.
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 # Set environment to production
 ENV NODE_ENV=production
@@ -41,7 +47,7 @@ RUN apk add --no-cache tzdata su-exec
 WORKDIR /app
 
 # Copy package files
-COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/package.json ./
 
 # Copy production dependencies from builder
 COPY --from=builder /app/node_modules ./node_modules

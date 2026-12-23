@@ -8,7 +8,6 @@ import {
 } from './utils/feriados.utils';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { DatabaseService } from '../../database';
 import {
   SriSoapClient,
   FacturaService,
@@ -18,7 +17,13 @@ import {
   GuiaRemisionService,
   XmlBuilderService,
 } from './services';
-import { SriRepositoryService } from './services/sri-repository.service';
+import { AnulacionesRepository } from './anulaciones.repository';
+import { avisarResultadoSri } from './utils/eventos-comprobante';
+import {
+  SriRepositoryService,
+  type ComprobanteCambios,
+} from './services/sri-repository.service';
+import type { OrmTx } from '../../database/database.service';
 import { XmlStorageService } from './services/xml-storage.service';
 import {
   CreateFacturaDto,
@@ -51,7 +56,7 @@ export class SriService {
     private readonly eventEmitter: EventEmitter2,
     private readonly configService: ConfigService,
     private readonly xmlBuilder: XmlBuilderService,
-    private readonly db: DatabaseService,
+    private readonly anulaciones: AnulacionesRepository,
     @InjectQueue('sri-emision') private readonly emisionQueue: Queue,
   ) {}
 
@@ -73,12 +78,18 @@ export class SriService {
    * el SRI vuelve a estar disponible.
    */
 
-  async emitirFactura(dto: CreateFacturaDto): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
-    const isAsync = this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+  async emitirFactura(
+    dto: CreateFacturaDto,
+  ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
+    const isAsync =
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
     if (!isAsync) {
       return this.facturaService.emitirFactura(dto);
     }
-    const job = await this.emisionQueue.add('emision', { tipo: 'FACTURA', dto });
+    const job = await this.emisionQueue.add('emision', {
+      tipo: 'FACTURA',
+      dto,
+    });
     this.logger.log(`Factura encolada con Job ID: ${job.id}`);
     return {
       mensaje: 'Factura encolada para emisión asíncrona',
@@ -106,11 +117,15 @@ export class SriService {
   async emitirNotaCredito(
     dto: CreateNotaCreditoDto,
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
-    const isAsync = this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+    const isAsync =
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
     if (!isAsync) {
       return this.notaCreditoService.emitirNotaCredito(dto);
     }
-    const job = await this.emisionQueue.add('emision', { tipo: 'NOTA_CREDITO', dto });
+    const job = await this.emisionQueue.add('emision', {
+      tipo: 'NOTA_CREDITO',
+      dto,
+    });
     this.logger.log(`Nota de crédito encolada con Job ID: ${job.id}`);
     return {
       mensaje: 'Nota de crédito encolada para emisión asíncrona',
@@ -126,11 +141,15 @@ export class SriService {
   async emitirNotaDebito(
     dto: CreateNotaDebitoDto,
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
-    const isAsync = this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+    const isAsync =
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
     if (!isAsync) {
       return this.notaDebitoService.emitirNotaDebito(dto);
     }
-    const job = await this.emisionQueue.add('emision', { tipo: 'NOTA_DEBITO', dto });
+    const job = await this.emisionQueue.add('emision', {
+      tipo: 'NOTA_DEBITO',
+      dto,
+    });
     this.logger.log(`Nota de débito encolada con Job ID: ${job.id}`);
     return {
       mensaje: 'Nota de débito encolada para emisión asíncrona',
@@ -146,11 +165,15 @@ export class SriService {
   async emitirRetencion(
     dto: CreateRetencionDto,
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
-    const isAsync = this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+    const isAsync =
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
     if (!isAsync) {
       return this.retencionService.emitirRetencion(dto);
     }
-    const job = await this.emisionQueue.add('emision', { tipo: 'RETENCION', dto });
+    const job = await this.emisionQueue.add('emision', {
+      tipo: 'RETENCION',
+      dto,
+    });
     this.logger.log(`Retención encolada con Job ID: ${job.id}`);
     return {
       mensaje: 'Retención encolada para emisión asíncrona',
@@ -166,11 +189,15 @@ export class SriService {
   async emitirGuiaRemision(
     dto: CreateGuiaRemisionDto,
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
-    const isAsync = this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+    const isAsync =
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
     if (!isAsync) {
       return this.guiaRemisionService.emitirGuiaRemision(dto);
     }
-    const job = await this.emisionQueue.add('emision', { tipo: 'GUIA_REMISION', dto });
+    const job = await this.emisionQueue.add('emision', {
+      tipo: 'GUIA_REMISION',
+      dto,
+    });
     this.logger.log(`Guía de remisión encolada con Job ID: ${job.id}`);
     return {
       mensaje: 'Guía de remisión encolada para emisión asíncrona',
@@ -336,9 +363,9 @@ export class SriService {
       razonSocialEmisor: c.razon_social_emisor,
       identificacionComprador: c.identificacion_comprador,
       razonSocialComprador: c.razon_social_comprador,
-      subtotal: parseFloat(c.subtotal) || 0,
+      subtotal: parseFloat(c.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(c.total_impuestos) || 0,
-      total: parseFloat(c.total) || 0,
+      total: parseFloat(c.total ?? '') || 0,
       estado: c.estado,
       fechaAutorizacion: c.fecha_autorizacion,
       numAutorizacion: c.num_autorizacion,
@@ -354,7 +381,12 @@ export class SriService {
       ).toString('base64');
     }
 
-    const meta: { total?: number; page: number; limit: number; totalPages?: number } = {
+    const meta: {
+      total?: number;
+      page: number;
+      limit: number;
+      totalPages?: number;
+    } = {
       page,
       limit,
     };
@@ -375,8 +407,8 @@ export class SriService {
   /**
    * Obtiene un comprobante por clave de acceso con sus detalles
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async obtenerComprobante(claveAcceso: string): Promise<any> {
+
+  async obtenerComprobante(claveAcceso: string) {
     const comprobante =
       await this.repository.findComprobanteConDetalles(claveAcceso);
     if (!comprobante) {
@@ -405,9 +437,9 @@ export class SriService {
       razonSocialEmisor: comprobante.razon_social_emisor,
       identificacionComprador: comprobante.identificacion_comprador,
       razonSocialComprador: comprobante.razon_social_comprador,
-      subtotal: parseFloat(comprobante.subtotal) || 0,
+      subtotal: parseFloat(comprobante.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(comprobante.total_impuestos) || 0,
-      total: parseFloat(comprobante.total) || 0,
+      total: parseFloat(comprobante.total ?? '') || 0,
       estado: comprobante.estado,
       fechaAutorizacion: comprobante.fecha_autorizacion,
       numAutorizacion: comprobante.num_autorizacion,
@@ -419,8 +451,8 @@ export class SriService {
         descripcion: d.descripcion,
         cantidad: parseFloat(d.cantidad) || 0,
         precioUnitario: parseFloat(d.precio_unitario) || 0,
-        descuento: parseFloat(d.descuento) || 0,
-        subtotal: parseFloat(d.subtotal) || 0,
+        descuento: parseFloat(d.descuento ?? '') || 0,
+        subtotal: parseFloat(d.subtotal ?? '') || 0,
       })),
       infoAdicional,
       xmlDisponible: comprobante.xml_disponible,
@@ -455,73 +487,90 @@ export class SriService {
   async anularComprobante(
     claveAcceso: string,
   ): Promise<{ message: string; claveAcceso: string; estadoAnterior: string }> {
-    const comprobante =
-      await this.repository.findComprobanteByClaveAcceso(claveAcceso);
-
-    if (!comprobante) {
-      throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
-    }
-
-    const estadoActual = comprobante.estado;
-
-    // No permitir anular comprobantes autorizados
-    if (estadoActual === 'AUTORIZADO') {
-      throw new BadRequestException(
-        'No se puede anular un comprobante que ya fue AUTORIZADO por el SRI. ' +
-          'Para anular comprobantes autorizados, debe emitir una Nota de Crédito.',
-      );
-    }
-
-    // No permitir anular si ya está anulado
-    if (estadoActual === 'ANULADO') {
-      throw new BadRequestException('El comprobante ya está ANULADO');
-    }
-
-    // #3: Bloquear anulación de facturas a consumidor final
-    if (
-      comprobante.tipo_comprobante === '01' &&
-      comprobante.receptor_identificacion === '9999999999999'
-    ) {
-      throw new BadRequestException(
-        'No se puede anular una factura emitida a Consumidor Final (identificación 9999999999999). ' +
-          'Las facturas a consumidor final no son anulables en línea.',
-      );
-    }
-
-    // #4: Validar plazo de anulación en línea (hasta día 7 del mes siguiente a la emisión)
-    // Excepción: retenciones ISD no tienen plazo de anulación (Art. 26 Reglamento ISD)
-    const esRetencionISD =
-      comprobante.tipo_comprobante === '07' &&
-      await this.esComprobanteRetencionISD(comprobante.id as string);
-
-    if (!esRetencionISD) {
-      const fechaEmision = new Date(comprobante.fecha_emision);
-      const ahora = new Date();
-      const dia7MesSiguiente = new Date(
-        fechaEmision.getFullYear(),
-        fechaEmision.getMonth() + 1,
-        7,
-        23, 59, 59, 999,
-      );
-
-      // NAC-DGERCGC25-00000017: si el día 7 cae en fin de semana o feriado,
-      // el plazo se extiende al siguiente día hábil
-      const plazoFinal = siguienteDiaHabil(dia7MesSiguiente);
-
-      if (ahora > plazoFinal) {
-        throw new BadRequestException(
-          `El plazo para anular en línea ha expirado. Solo se puede anular hasta el día 7 del mes siguiente a la emisión ` +
-            `(límite: ${plazoFinal.toLocaleDateString('es-EC')}). ` +
-            `Fecha de emisión del comprobante: ${fechaEmision.toLocaleDateString('es-EC')}.`,
+    // El bloqueo pone en fila esta anulación con las solicitudes simultáneas
+    const comprobante = await this.repository.executeInTransaction(
+      async (tx) => {
+        const comprobante = await this.repository.lockComprobanteByClaveAcceso(
+          claveAcceso,
+          tx,
         );
-      }
-    }
 
-    // Actualizar estado a ANULADO
-    await this.repository.updateComprobante(comprobante.id as string, {
-      estado: 'ANULADO',
-      estado_sri: 'ANULADO',
-    });
+        if (!comprobante) {
+          throw new BadRequestException(
+            `Comprobante ${claveAcceso} no encontrado`,
+          );
+        }
+
+        const estadoActual = comprobante.estado as string;
+
+        // No permitir anular comprobantes autorizados
+        if (estadoActual === 'AUTORIZADO') {
+          throw new BadRequestException(
+            'No se puede anular un comprobante que ya fue AUTORIZADO por el SRI. ' +
+              'Para anular comprobantes autorizados, debe emitir una Nota de Crédito.',
+          );
+        }
+
+        // No permitir anular si ya está anulado
+        if (estadoActual === 'ANULADO') {
+          throw new BadRequestException('El comprobante ya está ANULADO');
+        }
+
+        await this.validarSinSolicitudPendiente(claveAcceso, tx);
+
+        // #3: Bloquear anulación de facturas a consumidor final
+        if (
+          comprobante.tipo_comprobante === '01' &&
+          comprobante.receptor_identificacion === '9999999999999'
+        ) {
+          throw new BadRequestException(
+            'No se puede anular una factura emitida a Consumidor Final (identificación 9999999999999). ' +
+              'Las facturas a consumidor final no son anulables en línea.',
+          );
+        }
+
+        // #4: Validar plazo de anulación en línea (hasta día 7 del mes siguiente a la emisión)
+        // Excepción: retenciones ISD no tienen plazo de anulación (Art. 26 Reglamento ISD)
+        const esRetencionISD =
+          comprobante.tipo_comprobante === '07' &&
+          (await this.esComprobanteRetencionISD(comprobante.id, tx));
+
+        if (!esRetencionISD) {
+          const fechaEmision = new Date(comprobante.fecha_emision);
+          const ahora = new Date();
+          const dia7MesSiguiente = new Date(
+            fechaEmision.getFullYear(),
+            fechaEmision.getMonth() + 1,
+            7,
+            23,
+            59,
+            59,
+            999,
+          );
+
+          // NAC-DGERCGC25-00000017: si el día 7 cae en fin de semana o feriado,
+          // el plazo se extiende al siguiente día hábil
+          const plazoFinal = siguienteDiaHabil(dia7MesSiguiente);
+
+          if (ahora > plazoFinal) {
+            throw new BadRequestException(
+              `El plazo para anular en línea ha expirado. Solo se puede anular hasta el día 7 del mes siguiente a la emisión ` +
+                `(límite: ${plazoFinal.toLocaleDateString('es-EC')}). ` +
+                `Fecha de emisión del comprobante: ${fechaEmision.toLocaleDateString('es-EC')}.`,
+            );
+          }
+        }
+
+        // Actualizar estado a ANULADO
+        await this.repository.updateComprobante(
+          comprobante.id,
+          { estado: 'ANULADO', estado_sri: 'ANULADO' },
+          tx,
+        );
+        return comprobante;
+      },
+    );
+    const estadoActual = comprobante.estado as string;
 
     this.logger.log(
       `Comprobante ${claveAcceso} anulado. Estado anterior: ${estadoActual}`,
@@ -559,7 +608,7 @@ export class SriService {
       throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
     }
 
-    const estadoActual = comprobante.estado;
+    const estadoActual = comprobante.estado as string;
 
     // Solo permitir reintentar si está DEVUELTA o RECHAZADO
     const estadosReintentables = [
@@ -575,9 +624,11 @@ export class SriService {
       );
     }
 
+    await this.validarSinSolicitudPendiente(claveAcceso);
+
     // Obtener path del XML firmado desde la BD
     const xmlRecord = await this.repository.findXmlByComprobanteId(
-      comprobante.id!,
+      comprobante.id,
     );
 
     if (!xmlRecord?.xml_firmado_path) {
@@ -608,14 +659,16 @@ export class SriService {
 
     // Actualizar estado del comprobante
     const esAutorizado = resultado.success && resultado.estado === 'AUTORIZADO';
-    const nuevoEstado = esAutorizado ? 'AUTORIZADO' : resultado.estado;
-
-    await this.repository.updateComprobante(comprobante.id as string, {
-      estado: nuevoEstado,
-      estado_sri: resultado.estado,
-      fecha_autorizacion: resultado.fechaAutorizacion,
-      numero_autorizacion: resultado.numeroAutorizacion,
-    });
+    const { estado: nuevoEstado, cambio } = await this.guardarResultadoSri(
+      claveAcceso,
+      comprobante.id,
+      {
+        estado: esAutorizado ? 'AUTORIZADO' : resultado.estado,
+        estado_sri: resultado.estado,
+        fecha_autorizacion: resultado.fechaAutorizacion,
+        numero_autorizacion: resultado.numeroAutorizacion,
+      },
+    );
 
     // Si fue autorizado, guardar XML autorizado
     if (esAutorizado && resultado.xmlAutorizado) {
@@ -631,7 +684,7 @@ export class SriService {
         resultado.xmlAutorizado,
       );
       await this.repository.saveXml({
-        comprobante_id: comprobante.id as string,
+        comprobante_id: comprobante.id,
         xml_autorizado_path: autorizadoPath,
       });
     }
@@ -639,6 +692,19 @@ export class SriService {
     this.logger.log(
       `Comprobante ${claveAcceso} reenviado. Nuevo estado: ${nuevoEstado}`,
     );
+
+    if (cambio) {
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: comprobante.emisor_id,
+          claveAcceso,
+          tipoComprobante: comprobante.tipo_comprobante,
+          secuencial: comprobante.secuencial,
+        },
+        resultado,
+      );
+    }
 
     // Convert mensajes to string array
     const errores = resultado.mensajes.map(
@@ -749,6 +815,8 @@ export class SriService {
     estados?: string[];
     reintentar?: boolean;
     limite?: number;
+    rucEmisor?: string;
+    emisorIds?: string[];
   }): Promise<{
     procesados: number;
     actualizados: number;
@@ -792,6 +860,8 @@ export class SriService {
       // Obtener lote de comprobantes pendientes
       const resultado = await this.listarComprobantes({
         estados,
+        rucEmisor: options.rucEmisor,
+        emisorIds: options.emisorIds,
         limit: batchLimit,
         offset,
       });
@@ -809,7 +879,10 @@ export class SriService {
       }
 
       // Rate limiting configurable para evitar baneos de IP del SRI
-      const delayMs = this.configService.get<number>('SRI_REQUEST_DELAY_MS', 150);
+      const delayMs = this.configService.get<number>(
+        'SRI_REQUEST_DELAY_MS',
+        150,
+      );
       let syncProcessed = 0;
 
       for (const comp of comprobantes) {
@@ -837,12 +910,16 @@ export class SriService {
             estadoSri = auth.estado || 'DESCONOCIDO';
 
             if (auth.estado === 'AUTORIZADO') {
-              await this.repository.updateComprobante(comp.id as string, {
-                estado: 'AUTORIZADO',
-                estado_sri: 'AUTORIZADO',
-                fecha_autorizacion: auth.fechaAutorizacion,
-                numero_autorizacion: auth.numeroAutorizacion,
-              });
+              await this.guardarResultadoSri(
+                comp.claveAcceso,
+                comp.id as string,
+                {
+                  estado: 'AUTORIZADO',
+                  estado_sri: 'AUTORIZADO',
+                  fecha_autorizacion: auth.fechaAutorizacion,
+                  numero_autorizacion: auth.numeroAutorizacion,
+                },
+              );
 
               if (auth.comprobante) {
                 const fecha = new Date(comp.fechaEmision);
@@ -875,15 +952,20 @@ export class SriService {
                 numeroAutorizacion: auth.numeroAutorizacion,
               });
             } else if (
-              (auth.estado as string) === 'RECHAZADO' ||
-              (auth.estado as string) === 'DEVUELTA' ||
-              (auth.estado as string) === 'NO AUTORIZADO'
+              ((auth.estado as string) === 'RECHAZADO' ||
+                (auth.estado as string) === 'DEVUELTA' ||
+                (auth.estado as string) === 'NO AUTORIZADO') &&
+              (
+                await this.guardarResultadoSri(
+                  comp.claveAcceso,
+                  comp.id as string,
+                  {
+                    estado: auth.estado as string,
+                    estado_sri: auth.estado as string,
+                  },
+                )
+              ).cambio
             ) {
-              await this.repository.updateComprobante(comp.id as string, {
-                estado: auth.estado as string,
-                estado_sri: auth.estado as string,
-              });
-
               accion = 'ACTUALIZADO';
               actualizados++;
               this.logger.log(
@@ -985,68 +1067,87 @@ export class SriService {
     estado: string;
     mensaje: string;
   }> {
-    const comprobante =
-      await this.repository.findComprobanteByClaveAcceso(claveAcceso);
+    // El bloqueo del comprobante pone en fila las solicitudes simultáneas: la
+    // segunda ve lo que confirmó la primera
+    const { comprobante, solicitud, automatica } =
+      await this.repository.executeInTransaction(async (tx) => {
+        const comprobante = await this.repository.lockComprobanteByClaveAcceso(
+          claveAcceso,
+          tx,
+        );
 
-    if (!comprobante) {
-      throw new BadRequestException(`Comprobante ${claveAcceso} no encontrado`);
-    }
+        if (!comprobante) {
+          throw new BadRequestException(
+            `Comprobante ${claveAcceso} no encontrado`,
+          );
+        }
 
-    const tiposRequierenAceptacion = ['04', '05', '07'];
-    if (!tiposRequierenAceptacion.includes(comprobante.tipo_comprobante)) {
-      throw new BadRequestException(
-        'Solo las retenciones, notas de crédito y notas de débito requieren aceptación del receptor para anulación.',
-      );
-    }
+        const tiposRequierenAceptacion = ['04', '05', '07'];
+        if (!tiposRequierenAceptacion.includes(comprobante.tipo_comprobante)) {
+          throw new BadRequestException(
+            'Solo las retenciones, notas de crédito y notas de débito requieren aceptación del receptor para anulación.',
+          );
+        }
 
-    if (comprobante.estado === 'AUTORIZADO') {
-      throw new BadRequestException(
-        'No se puede anular un comprobante AUTORIZADO. Emita una nota de crédito.',
-      );
-    }
+        if (comprobante.estado === 'AUTORIZADO') {
+          throw new BadRequestException(
+            'No se puede anular un comprobante AUTORIZADO. Emita una nota de crédito.',
+          );
+        }
 
-    if (comprobante.estado === 'ANULADO') {
-      throw new BadRequestException('El comprobante ya está ANULADO');
-    }
+        if (comprobante.estado === 'ANULADO') {
+          throw new BadRequestException('El comprobante ya está ANULADO');
+        }
 
-    // Verificar si ya existe una solicitud pendiente
-    const existing = await this.db.query(
-      `SELECT id, estado FROM anulacion_solicitudes WHERE comprobante_clave_acceso = $1 AND estado = 'PENDIENTE'`,
-      [claveAcceso],
-    );
-    if (existing.rows.length > 0) {
-      throw new BadRequestException(
-        `Ya existe una solicitud de anulación pendiente (ID: ${existing.rows[0].id}) para este comprobante.`,
-      );
-    }
+        // Verificar si ya existe una solicitud pendiente
+        const [existing] = await this.anulaciones.findPendientes(
+          claveAcceso,
+          tx,
+        );
+        if (existing) {
+          throw new BadRequestException(
+            `Ya existe una solicitud de anulación pendiente (ID: ${existing.id}) para este comprobante.`,
+          );
+        }
 
-    // NAC-DGERCGC25-00000017: Auto-anulación sin aceptación del receptor
-    // cuando el receptor es del exterior (tipo identificación '08') o fallecido.
-    // En estos casos, la anulación procede automáticamente al ingresar la solicitud.
-    const esAutoAnulable = await this.esAnulacionAutomatica(comprobante);
+        const data = {
+          comprobante_clave_acceso: claveAcceso,
+          tipo_comprobante: comprobante.tipo_comprobante,
+          emisor_ruc: extractRucFromClaveAcceso(claveAcceso),
+          receptor_identificacion: comprobante.receptor_identificacion || '',
+          motivo_solicitud: motivo || null,
+        };
 
-    if (esAutoAnulable) {
-      // Anular directamente sin crear solicitud pendiente
-      await this.repository.updateComprobante(comprobante.id as string, {
-        estado: 'ANULADO',
-        estado_sri: 'ANULADO',
+        // NAC-DGERCGC25-00000017: Auto-anulación sin aceptación del receptor
+        // cuando el receptor es del exterior (tipo identificación '08') o
+        // fallecido. La anulación procede al ingresar la solicitud.
+        const automatica = await this.esAnulacionAutomatica(comprobante);
+
+        if (!automatica) {
+          const solicitud = await this.anulaciones.create(data, tx);
+          return { comprobante, solicitud, automatica };
+        }
+
+        // Anular directamente sin crear solicitud pendiente
+        await this.repository.updateComprobante(
+          comprobante.id,
+          { estado: 'ANULADO', estado_sri: 'ANULADO' },
+          tx,
+        );
+
+        // Registrar la solicitud como ACEPTADA automáticamente
+        const solicitud = await this.anulaciones.createAceptada(
+          {
+            ...data,
+            respuesta_motivo:
+              'Anulación automática - receptor exterior/fallecido',
+          },
+          tx,
+        );
+        return { comprobante, solicitud, automatica };
       });
 
-      // Registrar la solicitud como ACEPTADA automáticamente
-      const result = await this.db.query(
-        `INSERT INTO anulacion_solicitudes (comprobante_clave_acceso, tipo_comprobante, emisor_ruc, receptor_identificacion, motivo_solicitud, estado, respuesta_motivo, respondido_at)
-         VALUES ($1, $2, $3, $4, $5, 'ACEPTADA', 'Anulación automática - receptor exterior/fallecido', NOW())
-         RETURNING id, estado`,
-        [
-          claveAcceso,
-          comprobante.tipo_comprobante,
-          extractRucFromClaveAcceso(claveAcceso),
-          comprobante.receptor_identificacion || '',
-          motivo || null,
-        ],
-      );
-
-      const solicitud = result.rows[0];
+    if (automatica) {
       this.logger.log(
         `Auto-anulación procesada para ${claveAcceso}. Receptor exterior/fallecido. ID: ${solicitud.id}`,
       );
@@ -1061,24 +1162,11 @@ export class SriService {
         id: solicitud.id,
         claveAcceso,
         estado: 'ACEPTADA',
-        mensaje: 'Anulación automática procesada. El receptor es del exterior o fallecido, no se requiere aceptación.',
+        mensaje:
+          'Anulación automática procesada. El receptor es del exterior o fallecido, no se requiere aceptación.',
       };
     }
 
-    const result = await this.db.query(
-      `INSERT INTO anulacion_solicitudes (comprobante_clave_acceso, tipo_comprobante, emisor_ruc, receptor_identificacion, motivo_solicitud)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, estado`,
-      [
-        claveAcceso,
-        comprobante.tipo_comprobante,
-        extractRucFromClaveAcceso(claveAcceso),
-        comprobante.receptor_identificacion || '',
-        motivo || null,
-      ],
-    );
-
-    const solicitud = result.rows[0];
     this.logger.log(
       `Solicitud de anulación creada para ${claveAcceso}. ID: ${solicitud.id}`,
     );
@@ -1087,7 +1175,8 @@ export class SriService {
       id: solicitud.id,
       claveAcceso,
       estado: solicitud.estado,
-      mensaje: 'Solicitud de anulación creada. El receptor tiene 5 días hábiles para responder.',
+      mensaje:
+        'Solicitud de anulación creada. El receptor tiene 5 días hábiles para responder.',
     };
   }
 
@@ -1104,55 +1193,77 @@ export class SriService {
     estado: string;
     mensaje: string;
   }> {
-    const result = await this.db.query(
-      `SELECT * FROM anulacion_solicitudes WHERE id = $1`,
-      [solicitudId],
-    );
+    // La respuesta se decide con un UPDATE condicionado a que siga pendiente,
+    // y el comprobante cambia en la misma transacción
+    const solicitud = await this.repository.executeInTransaction(async (tx) => {
+      const solicitud = await this.anulaciones.findById(solicitudId, tx);
 
-    if (result.rows.length === 0) {
-      throw new BadRequestException(`Solicitud de anulación ${solicitudId} no encontrada`);
-    }
+      if (!solicitud) {
+        throw new BadRequestException(
+          `Solicitud de anulación ${solicitudId} no encontrada`,
+        );
+      }
 
-    const solicitud = result.rows[0];
+      const yaRespondida = (estado: string) =>
+        new BadRequestException(
+          `La solicitud ya fue respondida (estado: ${estado})`,
+        );
+      if (solicitud.estado !== 'PENDIENTE') {
+        throw yaRespondida(solicitud.estado);
+      }
 
-    if (solicitud.estado !== 'PENDIENTE') {
-      throw new BadRequestException(
-        `La solicitud ya fue respondida (estado: ${solicitud.estado})`,
-      );
-    }
+      // Verificar plazo de 5 días hábiles
+      const vencida = this.solicitudVencida(solicitud.creado_at);
 
-    // Verificar plazo de 5 días hábiles
-    const creadoAt = new Date(solicitud.creado_at);
-    const ahora = new Date();
-    const diasHabiles = this.calcularDiasHabiles(creadoAt, ahora);
-    if (diasHabiles > 5) {
-      await this.db.query(
-        `UPDATE anulacion_solicitudes SET estado = 'EXPIRADA', actualizado_at = NOW() WHERE id = $1`,
-        [solicitudId],
-      );
+      const cambiada = vencida
+        ? await this.anulaciones.expirar(solicitudId, tx)
+        : await this.anulaciones.responder(
+            solicitudId,
+            respuesta,
+            motivoRespuesta || null,
+            tx,
+          );
+      if (!cambiada) {
+        const actual = await this.anulaciones.findById(solicitudId, tx);
+        throw yaRespondida(actual!.estado);
+      }
+
+      let estadoAnterior: string | null | undefined;
+      if (!vencida && respuesta === 'ACEPTADA') {
+        // El SRI pudo autorizarlo después de creada la solicitud
+        const comprobante = await this.repository.lockComprobanteByClaveAcceso(
+          solicitud.comprobante_clave_acceso,
+          tx,
+        );
+        if (comprobante?.estado === 'AUTORIZADO') {
+          throw new BadRequestException(
+            'No se puede anular un comprobante AUTORIZADO. Emita una nota de crédito.',
+          );
+        }
+        estadoAnterior = comprobante?.estado;
+
+        // Anular el comprobante
+        await this.repository.updateComprobanteByClaveAcceso(
+          solicitud.comprobante_clave_acceso,
+          { estado: 'ANULADO', estado_sri: 'ANULADO' },
+          tx,
+        );
+      }
+      return { ...solicitud, vencida, estadoAnterior };
+    });
+
+    // Fuera de la transacción: la solicitud debe quedar EXPIRADA
+    if (solicitud.vencida) {
       throw new BadRequestException(
         'El plazo de 5 días hábiles para responder ha expirado.',
       );
     }
 
-    await this.db.query(
-      `UPDATE anulacion_solicitudes
-       SET estado = $1, respuesta_motivo = $2, respondido_at = NOW(), actualizado_at = NOW()
-       WHERE id = $3`,
-      [respuesta, motivoRespuesta || null, solicitudId],
-    );
-
     if (respuesta === 'ACEPTADA') {
-      // Anular el comprobante
-      await this.repository.updateComprobanteByClaveAcceso(
-        solicitud.comprobante_clave_acceso,
-        { estado: 'ANULADO', estado_sri: 'ANULADO' },
-      );
-
       this.eventEmitter.emit('comprobante.anulado', {
         claveAcceso: solicitud.comprobante_clave_acceso,
         tipoComprobante: solicitud.tipo_comprobante,
-        estadoAnterior: 'AUTORIZADO',
+        estadoAnterior: solicitud.estadoAnterior,
       });
 
       this.logger.log(
@@ -1185,21 +1296,17 @@ export class SriService {
     emisorRuc: string;
     receptorIdentificacion: string;
     estado: string;
-    motivoSolicitud?: string;
-    respuestaMotivo?: string;
-    respondidoAt?: string;
-    creadoAt: string;
+    motivoSolicitud: string | null;
+    respuestaMotivo: string | null;
+    respondidoAt: Date | null;
+    creadoAt: Date | null;
   }> {
-    const result = await this.db.query(
-      `SELECT * FROM anulacion_solicitudes WHERE id = $1`,
-      [solicitudId],
-    );
+    const s = await this.anulaciones.findById(solicitudId);
 
-    if (result.rows.length === 0) {
+    if (!s) {
       throw new BadRequestException(`Solicitud ${solicitudId} no encontrada`);
     }
 
-    const s = result.rows[0];
     return {
       id: s.id,
       comprobanteClaveAcceso: s.comprobante_clave_acceso,
@@ -1253,15 +1360,67 @@ export class SriService {
    * (Impuesto a la Salida de Divisas), las cuales están exentas del plazo
    * de anulación del día 7 per NAC-DGERCGC25-00000017.
    */
-  private async esComprobanteRetencionISD(comprobanteId: string): Promise<boolean> {
-    const result = await this.db.query(
-      `SELECT 1 FROM comprobante_retenciones cr
-       JOIN catalogo_retenciones cat ON cr.codigo = cat.codigo
-       WHERE cr.comprobante_id = $1 AND cat.tipo = 'ISD' AND cat.activo = true
-       LIMIT 1`,
-      [comprobanteId],
-    );
-    return result.rows.length > 0;
+  private async esComprobanteRetencionISD(
+    comprobanteId: string,
+    tx: OrmTx,
+  ): Promise<boolean> {
+    return this.repository.existsRetencionIsd(comprobanteId, tx);
+  }
+
+  /** El receptor tiene 5 días hábiles para responder. */
+  private solicitudVencida(creadoAt: Date | null): boolean {
+    return this.calcularDiasHabiles(new Date(creadoAt ?? 0), new Date()) > 5;
+  }
+
+  /**
+   * Con una anulación por responder, el comprobante no se reenvía ni se anula
+   * por otra vía. Una solicitud vencida ya no se puede aceptar: no cuenta.
+   */
+  private async validarSinSolicitudPendiente(
+    claveAcceso: string,
+    tx?: OrmTx,
+  ): Promise<void> {
+    const pendientes = await this.anulaciones.findPendientes(claveAcceso, tx);
+    const vigente = pendientes.find((s) => !this.solicitudVencida(s.creado_at));
+    if (vigente) {
+      throw new BadRequestException(
+        `El comprobante tiene una solicitud de anulación pendiente (ID: ${vigente.id}). Respóndala antes de continuar.`,
+      );
+    }
+  }
+
+  /**
+   * Guarda lo que respondió el SRI y devuelve el estado que queda. Mientras se
+   * esperaba, el comprobante pudo anularse o autorizarse por otra vía: solo una
+   * autorización, que es definitiva ante el SRI, reemplaza esos estados.
+   * `cambio` es falso si la respuesta no aporta nada nuevo.
+   */
+  private async guardarResultadoSri(
+    claveAcceso: string,
+    comprobanteId: string,
+    cambios: ComprobanteCambios & { estado: string },
+  ): Promise<{ estado: string; cambio: boolean }> {
+    return this.repository.executeInTransaction(async (tx) => {
+      const actual = await this.repository.lockComprobanteByClaveAcceso(
+        claveAcceso,
+        tx,
+      );
+      const definitivo =
+        actual?.estado === 'ANULADO' || actual?.estado === 'AUTORIZADO';
+      if (definitivo && cambios.estado !== 'AUTORIZADO') {
+        return { estado: actual.estado as string, cambio: false };
+      }
+      if (actual?.estado === 'ANULADO') {
+        this.logger.warn(
+          `...${claveAcceso.slice(-8)}: el SRI autorizó un comprobante anulado localmente; queda AUTORIZADO`,
+        );
+      }
+      await this.repository.updateComprobante(comprobanteId, cambios, tx);
+      return {
+        estado: cambios.estado,
+        cambio: actual?.estado !== 'AUTORIZADO',
+      };
+    });
   }
 
   // ==========================================
@@ -1272,9 +1431,7 @@ export class SriService {
    * Anula múltiples comprobantes en lote.
    * Aplica las mismas validaciones que anularComprobante individualmente.
    */
-  async anularMasivamente(
-    clavesAcceso: string[],
-  ): Promise<{
+  async anularMasivamente(clavesAcceso: string[]): Promise<{
     procesados: number;
     anulados: number;
     errores: number;
@@ -1284,7 +1441,11 @@ export class SriService {
     let procesados = 0;
     let anulados = 0;
     let errores = 0;
-    const detalle: Array<{ claveAcceso: string; estado: string; error?: string }> = [];
+    const detalle: Array<{
+      claveAcceso: string;
+      estado: string;
+      error?: string;
+    }> = [];
 
     for (let i = 0; i < clavesAcceso.length; i += BATCH_SIZE) {
       const batch = clavesAcceso.slice(i, i + BATCH_SIZE);

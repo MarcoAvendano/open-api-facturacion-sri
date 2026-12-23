@@ -51,7 +51,7 @@ Hay varias formas de colaborar con el proyecto:
 ### Requisitos previos
 
 - **Node.js** 22 o superior
-- **npm** 10 o superior
+- **pnpm** 10 o superior
 - **Docker** y **Docker Compose** (para Redis y bases de datos)
 - **Git** 2.30+
 - Acceso a un servidor **Carbone** (para tests del módulo PDF)
@@ -68,7 +68,8 @@ cd api-facturacion-electronica-sri
 git remote add upstream https://minka.gob.ec/angelo_barzola/api-facturacion-electronica-sri.git
 
 # 3. Instala las dependencias
-npm install
+corepack enable
+pnpm install
 
 # 4. Copia el archivo de entorno y configura tus valores
 cp .env.example .env.development
@@ -78,7 +79,7 @@ cp .env.example .env.development
 docker run -d --name open-api-redis -p 6379:6379 redis:7-alpine
 
 # 6. Inicia la aplicación en modo desarrollo
-npm run start:dev
+pnpm run start:dev
 ```
 
 La API estará disponible en `http://localhost:3001`  
@@ -130,8 +131,8 @@ git checkout -b fix/timeout-soap-retencion
 # 3. Realiza tus cambios...
 
 # 4. Ejecuta las verificaciones antes del commit
-npm run lint
-npm run test
+pnpm run lint
+pnpm run test
 
 # 5. Haz commit siguiendo las convenciones (ver sección siguiente)
 git commit -m "feat(sri): add liquidacion-compra endpoint type 03"
@@ -144,9 +145,9 @@ git push origin feature/emision-liquidacion-compra
 
 ### Criterios para que un MR sea aceptado
 
-- [ ] El código compila sin errores (`npm run build`)
-- [ ] El linter no reporta errores (`npm run lint`)
-- [ ] Los tests existentes pasan (`npm run test`)
+- [ ] El código compila sin errores (`pnpm run build`)
+- [ ] El linter no reporta errores (`pnpm run lint`)
+- [ ] Los tests existentes pasan (`pnpm run test`)
 - [ ] Se añaden tests para los nuevos comportamientos
 - [ ] La documentación está actualizada (si aplica)
 - [ ] El commit sigue las [convenciones](#convenciones-de-commits)
@@ -231,8 +232,8 @@ src/modules/mi-modulo/
 El proyecto usa **ESLint** + **Prettier**. Ejecuta antes de cada commit:
 
 ```bash
-npm run format   # Aplica Prettier automáticamente
-npm run lint     # Verifica ESLint (con auto-fix)
+pnpm run format   # Aplica Prettier automáticamente
+pnpm run lint     # Verifica ESLint (con auto-fix)
 ```
 
 Puedes configurar tu editor para que lo haga automáticamente al guardar.
@@ -252,22 +253,43 @@ Puedes configurar tu editor para que lo haga automáticamente al guardar.
 
 ```bash
 # Todos los tests unitarios
-npm run test
+pnpm run test
 
 # Con cobertura
-npm run test:cov
+pnpm run test:cov
 
 # Modo watch (desarrollo)
-npm run test:watch
+pnpm run test:watch
 
 # Tests end-to-end
-npm run test:e2e
+pnpm run test:e2e
+
+# Tests de repositories contra PostgreSQL real
+docker run -d --name sri-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres pnpm run test:db
 ```
+
+`test:db` crea una base temporal con `database/init.sql` y la elimina al terminar.
+
+### Acceso a la base de datos
+
+- Cada módulo concentra sus consultas en `<modulo>.repository.ts`, con Drizzle a través de `DatabaseService.orm`. Los servicios no usan SQL.
+- Las escrituras que deben ir juntas usan `DatabaseService.transaction((tx) => ...)`; `tx` es Drizzle sobre la conexión de la transacción. No uses `orm.transaction()`.
+- Fuera de `src/database/`, ESLint prohíbe importar `pg` y `drizzle-orm/node-postgres`. Los operadores de `drizzle-orm` y `drizzle-orm/pg-core` sí se pueden usar. Los tests de `test/db/` pueden usar `pg`.
+- El repository solo accede a datos: las reglas de negocio y las excepciones HTTP van en el servicio.
+- Cada tabla exporta sus tipos en `src/database/schema.ts`: `<Tabla>Select` (fila leída), `<Tabla>Insert` (alta) y `<Tabla>Update` (cambios parciales, sin `id`). Impórtalos en lugar de redefinir la forma de una fila:
+
+  ```ts
+  import { usuarios, type UsuariosInsert } from '../../database/schema';
+  ```
+
+- `database/init.sql` es la fuente de verdad. Al cambiar una columna, actualiza también `src/database/schema.ts`; `test:db` falla si difieren.
 
 ### Dónde escribir tests
 
 - Tests **unitarios** de servicios: junto al servicio como `*.spec.ts`
   - Ejemplo: `src/modules/sri/services/clave-acceso.service.spec.ts`
+- Tests de **repositories**: en `test/db/` como `*.db-spec.ts`
 - Tests **E2E**: en la carpeta `test/`
 
 ### Qué debe tener un buen test

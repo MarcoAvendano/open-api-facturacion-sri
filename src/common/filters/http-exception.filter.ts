@@ -8,6 +8,10 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 
+/** El token de SSE y la firma de los enlaces dan acceso a quien los lea. */
+const redact = (text: string) =>
+  text.replace(/([?&](?:token|signature)=)[^&\s]*/g, '$1***');
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -34,8 +38,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     this.logger.error(
-      `${request.method} ${request.url} - ${status} - ${message}`,
-      stack,
+      redact(`${request.method} ${request.url} - ${status} - ${message}`),
+      stack && redact(stack),
     );
 
     response.status(status).json({

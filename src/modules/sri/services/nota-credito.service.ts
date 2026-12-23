@@ -18,6 +18,7 @@ import {
   SriOperationResult,
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
+import { avisarResultadoSri } from '../utils/eventos-comprobante';
 
 @Injectable()
 export class NotaCreditoService {
@@ -124,7 +125,7 @@ export class NotaCreditoService {
       this.logger.log('XML de nota de crédito generado');
 
       // Verify emisor has certificate in database
-      if (!emisor || !emisor.certificado_p12) {
+      if (!emisor || !emisor.tiene_p12) {
         throw new BadRequestException(
           `El emisor ${dto.emisor.ruc} no tiene certificado P12 configurado. ` +
             `Use el endpoint /certificates/upload-cert para subir el certificado.`,
@@ -166,6 +167,17 @@ export class NotaCreditoService {
         );
       }
 
+      avisarResultadoSri(
+        this.eventEmitter,
+        {
+          emisorId: emisor.id,
+          claveAcceso,
+          tipoComprobante: TipoComprobante.NOTA_CREDITO,
+          secuencial,
+        },
+        resultado,
+      );
+
       return this.mapResultToNotaCreditoResponse(resultado);
     } catch (error) {
       this.logger.error(
@@ -192,7 +204,7 @@ export class NotaCreditoService {
     resultado: SriOperationResult,
   ): Promise<void> {
     try {
-      await this.repository.executeInTransaction(async (client) => {
+      await this.repository.executeInTransaction(async (tx) => {
         // 1. Create main comprobante record
         const comprobante = await this.repository.createComprobante(
           {
@@ -226,7 +238,7 @@ export class NotaCreditoService {
               .join('-'),
             motivo: dto.motivo,
           },
-          client,
+          tx,
         );
 
         this.logger.log(`Nota de Crédito creada con ID: ${comprobante.id}`);
@@ -237,7 +249,7 @@ export class NotaCreditoService {
           const detalleRecords = await this.repository.createDetalles(
             [
               {
-                comprobante_id: comprobante.id!,
+                comprobante_id: comprobante.id,
                 codigo_principal: det.codigoInterno,
                 codigo_auxiliar: det.codigoAdicional,
                 descripcion: det.descripcion,
@@ -248,10 +260,10 @@ export class NotaCreditoService {
                 orden: i,
               },
             ],
-            client,
+            tx,
           );
 
-          const detalleId = detalleRecords[0].id!;
+          const detalleId = detalleRecords[0].id;
 
           // Create impuestos for this detalle
           if (det.impuestos && det.impuestos.length > 0) {
@@ -264,7 +276,7 @@ export class NotaCreditoService {
                 base_imponible: imp.baseImponible,
                 valor: imp.valor,
               })),
-              client,
+              tx,
             );
           }
         }
@@ -273,13 +285,13 @@ export class NotaCreditoService {
         if (notaCredito.infoNotaCredito.totalConImpuestos) {
           await this.repository.createTotales(
             notaCredito.infoNotaCredito.totalConImpuestos.map((tot) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               codigo: tot.codigo,
               codigo_porcentaje: tot.codigoPorcentaje,
               base_imponible: tot.baseImponible,
               valor: tot.valor,
             })),
-            client,
+            tx,
           );
         }
 
@@ -299,22 +311,22 @@ export class NotaCreditoService {
         );
         await this.repository.saveXml(
           {
-            comprobante_id: comprobante.id!,
+            comprobante_id: comprobante.id,
             xml_firmado_path: xmlPaths.firmadoPath,
             xml_autorizado_path: xmlPaths.autorizadoPath,
           },
-          client,
+          tx,
         );
 
         // 5. Create info adicional
         if (notaCredito.infoAdicional && notaCredito.infoAdicional.length > 0) {
           await this.repository.createInfoAdicional(
             notaCredito.infoAdicional.map((info) => ({
-              comprobante_id: comprobante.id!,
+              comprobante_id: comprobante.id,
               nombre: info.nombre,
               valor: info.valor,
             })),
-            client,
+            tx,
           );
         }
 
@@ -409,7 +421,8 @@ export class NotaCreditoService {
     }
 
     // Resolución NAC-DGERCGC26-00000027: RUC del proveedor del sistema
-    const infoAdicionalFinal = await this.base.injectProveedorRucInfoAdicional(infoAdicional);
+    const infoAdicionalFinal =
+      await this.base.injectProveedorRucInfoAdicional(infoAdicional);
 
     if (infoAdicionalFinal.length > 0) {
       notaCredito.infoAdicional = infoAdicionalFinal;

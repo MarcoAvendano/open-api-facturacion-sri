@@ -9,6 +9,7 @@ import {
   Logger,
   Query,
   ParseUUIDPipe,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -53,7 +54,6 @@ export class EmisoresController {
     return this.emisoresService.findAllByTenant(user.tenantId!, query);
   }
 
-
   @Get(':id')
   @ApiOperation({ summary: 'Obtener un emisor por ID' })
   @ApiResponse({
@@ -81,8 +81,13 @@ export class EmisoresController {
     @Body() dto: CreateEmisorDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisorResponseDto> {
-    // Si no es SUPERADMIN, forzar el tenantId del usuario
-    if (user.rol !== UserRole.SUPERADMIN && user.tenantId) {
+    // Si no es SUPERADMIN, siempre en su propio tenant
+    if (user.rol !== UserRole.SUPERADMIN) {
+      if (!user.tenantId) {
+        throw new ForbiddenException(
+          'Solo SUPERADMIN puede crear emisores sin pertenecer a un tenant',
+        );
+      }
       dto.tenantId = user.tenantId;
     }
     return this.emisoresService.create(dto);

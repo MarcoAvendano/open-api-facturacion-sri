@@ -5,7 +5,7 @@ import {
   CatalogoValidatorService,
 } from './index';
 import { Ambiente } from '../constants';
-import { DatabaseService } from '../../../database';
+import { SriRepositoryService } from './sri-repository.service';
 
 /**
  * Servicio base con métodos compartidos entre todos los tipos de comprobante SRI.
@@ -23,7 +23,7 @@ export class SriBaseService {
     private readonly configService: ConfigService,
     private readonly identificacionValidator: IdentificacionValidatorService,
     private readonly catalogoValidator: CatalogoValidatorService,
-    private readonly db: DatabaseService,
+    private readonly repository: SriRepositoryService,
   ) {}
 
   /**
@@ -218,10 +218,7 @@ export class SriBaseService {
     }
 
     try {
-      const result = await this.db.query(
-        `SELECT valor FROM sistema_config WHERE clave = 'PROVEEDOR_RUC'`,
-      );
-      const ruc = result.rows.length > 0 ? result.rows[0].valor : null;
+      const ruc = await this.repository.findProveedorRuc();
 
       if (ruc && ruc.length === 13) {
         this.proveedorRucCache = ruc;

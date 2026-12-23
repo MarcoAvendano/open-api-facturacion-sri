@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   Length,
   Matches,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -37,7 +38,8 @@ export class CreatePuntoEmisionDto {
   puntoEmision: string;
 
   @ApiPropertyOptional({
-    description: 'Dirección del establecimiento',
+    description:
+      'Dirección del establecimiento. Obligatoria si el establecimiento aún no existe',
     example: 'Av. Principal 123',
   })
   @IsOptional()
@@ -55,8 +57,10 @@ export class CreatePuntoEmisionDto {
 
 export class UpdatePuntoEmisionDto {
   @ApiPropertyOptional({ description: 'Dirección del establecimiento' })
-  @IsOptional()
+  // No IsOptional: dejaría pasar null, y la dirección no puede quedar vacía
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
+  @Matches(/\S/, { message: 'La dirección no puede estar vacía' })
   direccionEstablecimiento?: string;
 
   @ApiPropertyOptional({ description: 'Descripción del punto de emisión' })

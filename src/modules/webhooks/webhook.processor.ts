@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
-import { DatabaseService } from '../../database/database.service';
+import { WebhooksRepository } from './webhooks.repository';
 import * as crypto from 'crypto';
 
 export interface WebhookJobData {
@@ -21,7 +21,7 @@ export interface WebhookJobData {
 export class WebhookProcessor extends WorkerHost {
   private readonly logger = new Logger(WebhookProcessor.name);
 
-  constructor(private readonly db: DatabaseService) {
+  constructor(private readonly repository: WebhooksRepository) {
     super();
   }
 
@@ -120,21 +120,17 @@ export class WebhookProcessor extends WorkerHost {
     tiempoRespuestaMs: number,
   ): Promise<void> {
     try {
-      await this.db.query(
-        `INSERT INTO webhook_logs (config_id, evento, payload, status_code, respuesta, intento, exitoso, error, tiempo_respuesta_ms)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [
-          configId,
-          evento,
-          payload,
-          statusCode,
-          respuesta,
-          intento,
-          exitoso,
-          error,
-          tiempoRespuestaMs,
-        ],
-      );
+      await this.repository.insertLog({
+        config_id: configId,
+        evento,
+        payload,
+        status_code: statusCode,
+        respuesta,
+        intento,
+        exitoso,
+        error,
+        tiempo_respuesta_ms: tiempoRespuestaMs,
+      });
     } catch (logError) {
       this.logger.error(
         `Error al registrar webhook log: ${(logError as Error).message}`,

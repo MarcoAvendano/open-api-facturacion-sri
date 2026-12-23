@@ -1,17 +1,21 @@
 import { Test } from '@nestjs/testing';
-import { UnauthorizedException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  UnauthorizedException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
-import { DatabaseService } from '../../database/database.service';
+import { AuthRepository } from './auth.repository';
 import { UserRole, JwtPayload } from './dto/auth.dto';
 
 jest.mock('bcrypt');
 
 describe('AuthService', () => {
   let service: AuthService;
-  let db: jest.Mocked<DatabaseService>;
+  let repository: jest.Mocked<AuthRepository>;
   let jwtService: jest.Mocked<JwtService>;
   let configService: jest.Mocked<ConfigService>;
 
@@ -39,10 +43,17 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         {
-          provide: DatabaseService,
+          provide: AuthRepository,
           useValue: {
-            queryOne: jest.fn(),
-            query: jest.fn(),
+            findByEmail: jest.fn(),
+            emailExists: jest.fn(),
+            activeTenantExists: jest.fn(),
+            createUser: jest.fn(),
+            findProfile: jest.fn(),
+            findCredentials: jest.fn(),
+            findStatus: jest.fn(),
+            updateLastLogin: jest.fn(),
+            updatePassword: jest.fn(),
           },
         },
         {
@@ -66,7 +77,7 @@ describe('AuthService', () => {
     }).compile();
 
     service = module.get(AuthService);
-    db = module.get(DatabaseService);
+    repository = module.get(AuthRepository);
     jwtService = module.get(JwtService);
     configService = module.get(ConfigService);
 
@@ -77,9 +88,8 @@ describe('AuthService', () => {
     const loginDto = { email: 'admin@test.com', password: 'Admin123!' };
 
     it('debe retornar tokens cuando las credenciales son válidas', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
-      db.query.mockResolvedValueOnce(undefined);
       jwtService.sign.mockReturnValueOnce('access-token');
       jwtService.sign.mockReturnValueOnce('refresh-token');
       jwtService.decode.mockReturnValueOnce(mockDecodedToken);
@@ -95,48 +105,56 @@ describe('AuthService', () => {
         rol: mockUser.rol,
         tenantId: undefined,
       });
-      expect(db.queryOne).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, email, password_hash, rol, tenant_id, activo'),
-        [loginDto.email],
-      );
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE usuarios SET last_login'),
-        [mockUser.id],
-      );
+      expect(repository.findByEmail).toHaveBeenCalledWith(loginDto.email);
+      expect(repository.updateLastLogin).toHaveBeenCalledWith(mockUser.id);
     });
 
     it('debe lanzar UnauthorizedException si el usuario no existe', async () => {
-      db.queryOne.mockResolvedValue(null);
+      repository.findByEmail.mockResolvedValue(undefined);
 
-      await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
-      await expect(service.login(loginDto)).rejects.toThrow('Credenciales inválidas');
+      await expect(service.login(loginDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      await expect(service.login(loginDto)).rejects.toThrow(
+        'Credenciales inválidas',
+      );
     });
 
     it('debe lanzar UnauthorizedException si el usuario está inactivo', async () => {
-      db.queryOne.mockResolvedValue({ ...mockUser, activo: false });
+      repository.findByEmail.mockResolvedValue({ ...mockUser, activo: false });
 
-      await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
-      await expect(service.login(loginDto)).rejects.toThrow('El usuario está inactivo');
+      await expect(service.login(loginDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      await expect(service.login(loginDto)).rejects.toThrow(
+        'El usuario está inactivo',
+      );
     });
 
     it('debe lanzar UnauthorizedException si la contraseña es incorrecta', async () => {
-      db.queryOne.mockResolvedValue(mockUser);
+      repository.findByEmail.mockResolvedValue(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
-      await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
-      await expect(service.login(loginDto)).rejects.toThrow('Credenciales inválidas');
+      await expect(service.login(loginDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      await expect(service.login(loginDto)).rejects.toThrow(
+        'Credenciales inválidas',
+      );
     });
 
     it('debe llamar bcrypt.compare con la contraseña y el hash', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
-      db.query.mockResolvedValueOnce(undefined);
       jwtService.sign.mockReturnValue('token');
       jwtService.decode.mockReturnValueOnce(mockDecodedToken);
 
       await service.login(loginDto);
 
-      expect(bcrypt.compare).toHaveBeenCalledWith(loginDto.password, mockUser.password_hash);
+      expect(bcrypt.compare).toHaveBeenCalledWith(
+        loginDto.password,
+        mockUser.password_hash,
+      );
     });
   });
 
@@ -152,9 +170,16 @@ describe('AuthService', () => {
 
     it('debe refrescar tokens exitosamente con un refresh token válido', async () => {
       jwtService.verify.mockReturnValue(refreshPayload);
-      db.queryOne.mockResolvedValue({ id: 'user-uuid-1', activo: true });
-      jwtService.sign.mockReturnValueOnce('new-access-token').mockReturnValueOnce('new-refresh-token');
-      jwtService.decode.mockReturnValueOnce({ exp: Math.floor(Date.now() / 1000) + 28800 });
+      repository.findStatus.mockResolvedValue({
+        id: 'user-uuid-1',
+        activo: true,
+      });
+      jwtService.sign
+        .mockReturnValueOnce('new-access-token')
+        .mockReturnValueOnce('new-refresh-token');
+      jwtService.decode.mockReturnValueOnce({
+        exp: Math.floor(Date.now() / 1000) + 28800,
+      });
 
       const result = await service.refreshToken(refreshDto);
 
@@ -164,9 +189,14 @@ describe('AuthService', () => {
     });
 
     it('debe lanzar UnauthorizedException si el token no es de tipo refresh', async () => {
-      jwtService.verify.mockReturnValueOnce({ ...refreshPayload, type: 'access' });
+      jwtService.verify.mockReturnValueOnce({
+        ...refreshPayload,
+        type: 'access',
+      });
 
-      await expect(service.refreshToken(refreshDto)).rejects.toThrow(UnauthorizedException);
+      await expect(service.refreshToken(refreshDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('debe lanzar UnauthorizedException si el token es inválido/expirado', async () => {
@@ -174,15 +204,24 @@ describe('AuthService', () => {
         throw new Error('jwt expired');
       });
 
-      await expect(service.refreshToken(refreshDto)).rejects.toThrow(UnauthorizedException);
-      await expect(service.refreshToken(refreshDto)).rejects.toThrow('Refresh token inválido o expirado');
+      await expect(service.refreshToken(refreshDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      await expect(service.refreshToken(refreshDto)).rejects.toThrow(
+        'Refresh token inválido o expirado',
+      );
     });
 
     it('debe lanzar UnauthorizedException si el usuario está inactivo en BD', async () => {
       jwtService.verify.mockReturnValueOnce(refreshPayload);
-      db.queryOne.mockResolvedValueOnce({ id: 'user-uuid-1', activo: false });
+      repository.findStatus.mockResolvedValueOnce({
+        id: 'user-uuid-1',
+        activo: false,
+      });
 
-      await expect(service.refreshToken(refreshDto)).rejects.toThrow(UnauthorizedException);
+      await expect(service.refreshToken(refreshDto)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
   });
 
@@ -194,14 +233,13 @@ describe('AuthService', () => {
     };
 
     it('debe registrar un nuevo usuario exitosamente', async () => {
-      db.queryOne
-        .mockResolvedValueOnce(null) // email no existe
-        .mockResolvedValueOnce({ // INSERT RETURNING
-          id: 'new-uuid',
-          email: registerDto.email,
-          rol: registerDto.rol,
-          tenant_id: null,
-        });
+      repository.emailExists.mockResolvedValueOnce(false);
+      repository.createUser.mockResolvedValueOnce({
+        id: 'new-uuid',
+        email: registerDto.email,
+        rol: registerDto.rol,
+        tenant_id: null,
+      });
       (bcrypt.hash as jest.Mock).mockResolvedValueOnce('hashed-password');
 
       const result = await service.register(registerDto);
@@ -213,41 +251,48 @@ describe('AuthService', () => {
         tenantId: null,
       });
       expect(bcrypt.hash).toHaveBeenCalledWith(registerDto.password, 12);
-      expect(db.queryOne).toHaveBeenNthCalledWith(2,
-        expect.stringContaining('INSERT INTO usuarios'),
-        [registerDto.email, 'hashed-password', registerDto.rol, null],
-      );
+      expect(repository.createUser).toHaveBeenCalledWith({
+        email: registerDto.email,
+        password_hash: 'hashed-password',
+        rol: registerDto.rol,
+        tenant_id: null,
+      });
     });
 
     it('debe asignar rol USER por defecto si no se especifica', async () => {
-      db.queryOne
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          id: 'new-uuid',
-          email: registerDto.email,
-          rol: UserRole.USER,
-          tenant_id: null,
-        });
+      repository.emailExists.mockResolvedValueOnce(false);
+      repository.createUser.mockResolvedValueOnce({
+        id: 'new-uuid',
+        email: registerDto.email,
+        rol: UserRole.USER,
+        tenant_id: null,
+      });
       (bcrypt.hash as jest.Mock).mockResolvedValueOnce('hashed-password');
 
-      await service.register({ email: registerDto.email, password: registerDto.password });
+      await service.register({
+        email: registerDto.email,
+        password: registerDto.password,
+      });
 
-      expect(db.queryOne).toHaveBeenNthCalledWith(2,
-        expect.stringContaining('INSERT INTO usuarios'),
-        [registerDto.email, 'hashed-password', UserRole.USER, null],
-      );
+      expect(repository.createUser).toHaveBeenCalledWith({
+        email: registerDto.email,
+        password_hash: 'hashed-password',
+        rol: UserRole.USER,
+        tenant_id: null,
+      });
     });
 
     it('debe lanzar ConflictException si el email ya existe', async () => {
-      db.queryOne.mockResolvedValueOnce({ id: 'existing-uuid' });
+      repository.emailExists.mockResolvedValueOnce(true);
 
-      await expect(service.register(registerDto)).rejects.toThrow(ConflictException);
+      await expect(service.register(registerDto)).rejects.toThrow(
+        ConflictException,
+      );
     });
 
     it('debe lanzar NotFoundException si el tenantId no existe o está inactivo', async () => {
-      db.queryOne
-        .mockResolvedValueOnce(null) // email no existe
-        .mockResolvedValueOnce(null); // tenant no encontrado
+      repository.emailExists.mockResolvedValueOnce(false);
+      repository.activeTenantExists.mockResolvedValueOnce(false);
 
       await expect(
         service.register({ ...registerDto, tenantId: 'nonexistent-tenant' }),
@@ -255,15 +300,14 @@ describe('AuthService', () => {
     });
 
     it('debe validar que el tenant esté ACTIVO al registrar', async () => {
-      db.queryOne
-        .mockResolvedValueOnce(null) // email no existe
-        .mockResolvedValueOnce({ id: 'tenant-uuid' }) // tenant existe y activo
-        .mockResolvedValueOnce({ // INSERT RETURNING
-          id: 'new-uuid',
-          email: registerDto.email,
-          rol: UserRole.ADMIN,
-          tenant_id: 'tenant-uuid',
-        });
+      repository.emailExists.mockResolvedValueOnce(false);
+      repository.activeTenantExists.mockResolvedValueOnce(true);
+      repository.createUser.mockResolvedValueOnce({
+        id: 'new-uuid',
+        email: registerDto.email,
+        rol: UserRole.ADMIN,
+        tenant_id: 'tenant-uuid',
+      });
       (bcrypt.hash as jest.Mock).mockResolvedValueOnce('hashed-password');
 
       await service.register({
@@ -273,10 +317,7 @@ describe('AuthService', () => {
         tenantId: 'tenant-uuid',
       });
 
-      expect(db.queryOne).toHaveBeenNthCalledWith(2,
-        expect.stringContaining("SELECT id FROM tenants WHERE id = $1 AND estado = 'ACTIVO'"),
-        ['tenant-uuid'],
-      );
+      expect(repository.activeTenantExists).toHaveBeenCalledWith('tenant-uuid');
     });
   });
 
@@ -286,33 +327,41 @@ describe('AuthService', () => {
     const newPassword = 'NewPass456!';
 
     it('debe cambiar la contraseña cuando la actual es válida', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findCredentials.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
       (bcrypt.hash as jest.Mock).mockResolvedValueOnce('new-hash');
-      db.query.mockResolvedValueOnce(undefined);
 
       await service.changePassword(userId, currentPassword, newPassword);
 
-      expect(bcrypt.compare).toHaveBeenCalledWith(currentPassword, mockUser.password_hash);
+      expect(bcrypt.compare).toHaveBeenCalledWith(
+        currentPassword,
+        mockUser.password_hash,
+      );
       expect(bcrypt.hash).toHaveBeenCalledWith(newPassword, 12);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE usuarios SET password_hash'),
-        ['new-hash', userId],
+      expect(repository.updatePassword).toHaveBeenCalledWith(
+        userId,
+        'new-hash',
       );
     });
 
     it('debe lanzar NotFoundException si el usuario no existe', async () => {
-      db.queryOne.mockResolvedValueOnce(null);
+      repository.findCredentials.mockResolvedValueOnce(undefined);
 
-      await expect(service.changePassword(userId, currentPassword, newPassword)).rejects.toThrow(NotFoundException);
+      await expect(
+        service.changePassword(userId, currentPassword, newPassword),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('debe lanzar UnauthorizedException si la contraseña actual es incorrecta', async () => {
-      db.queryOne.mockResolvedValue(mockUser);
+      repository.findCredentials.mockResolvedValue(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
-      await expect(service.changePassword(userId, currentPassword, newPassword)).rejects.toThrow(UnauthorizedException);
-      await expect(service.changePassword(userId, currentPassword, newPassword)).rejects.toThrow('La contraseña actual es incorrecta');
+      await expect(
+        service.changePassword(userId, currentPassword, newPassword),
+      ).rejects.toThrow(UnauthorizedException);
+      await expect(
+        service.changePassword(userId, currentPassword, newPassword),
+      ).rejects.toThrow('La contraseña actual es incorrecta');
     });
   });
 
@@ -326,7 +375,10 @@ describe('AuthService', () => {
     };
 
     it('debe retornar el payload si el usuario existe y está activo', async () => {
-      db.queryOne.mockResolvedValueOnce({ id: 'user-uuid-1', activo: true });
+      repository.findStatus.mockResolvedValueOnce({
+        id: 'user-uuid-1',
+        activo: true,
+      });
 
       const result = await service.validatePayload(payload);
 
@@ -334,42 +386,61 @@ describe('AuthService', () => {
     });
 
     it('debe lanzar UnauthorizedException si el usuario no existe', async () => {
-      db.queryOne.mockResolvedValue(null);
+      repository.findStatus.mockResolvedValue(undefined);
 
-      await expect(service.validatePayload(payload)).rejects.toThrow(UnauthorizedException);
-      await expect(service.validatePayload(payload)).rejects.toThrow('Token inválido o usuario inactivo');
+      await expect(service.validatePayload(payload)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      await expect(service.validatePayload(payload)).rejects.toThrow(
+        'Token inválido o usuario inactivo',
+      );
     });
 
     it('debe lanzar UnauthorizedException si el usuario está inactivo', async () => {
-      db.queryOne.mockResolvedValue({ id: 'user-uuid-1', activo: false });
+      repository.findStatus.mockResolvedValue({
+        id: 'user-uuid-1',
+        activo: false,
+      });
 
-      await expect(service.validatePayload(payload)).rejects.toThrow(UnauthorizedException);
+      await expect(service.validatePayload(payload)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('debe rechazar refresh tokens usados como access tokens', async () => {
-      db.queryOne.mockResolvedValue({ id: 'user-uuid-1', activo: true });
+      repository.findStatus.mockResolvedValue({
+        id: 'user-uuid-1',
+        activo: true,
+      });
 
       await expect(
         service.validatePayload({ ...payload, type: 'refresh' }),
       ).rejects.toThrow(UnauthorizedException);
       await expect(
         service.validatePayload({ ...payload, type: 'refresh' }),
-      ).rejects.toThrow('Token de refresco no permitido para acceder a recursos');
+      ).rejects.toThrow(
+        'Token de refresco no permitido para acceder a recursos',
+      );
     });
   });
 
   describe('generateTokens (via login)', () => {
     it('debe incluir expiresIn calculado desde el token decodificado', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
-      db.query.mockResolvedValueOnce(undefined);
 
       const futureExp = Math.floor(Date.now() / 1000) + 28800;
       jwtService.sign.mockReturnValueOnce('access-token');
       jwtService.sign.mockReturnValueOnce('refresh-token');
-      jwtService.decode.mockReturnValueOnce({ ...mockDecodedToken, exp: futureExp });
+      jwtService.decode.mockReturnValueOnce({
+        ...mockDecodedToken,
+        exp: futureExp,
+      });
 
-      const result = await service.login({ email: 'admin@test.com', password: 'Admin123!' });
+      const result = await service.login({
+        email: 'admin@test.com',
+        password: 'Admin123!',
+      });
 
       expect(result.expiresIn).toBeGreaterThan(0);
       expect(result.expiresIn).toBeLessThanOrEqual(28800);
@@ -377,9 +448,8 @@ describe('AuthService', () => {
     });
 
     it('debe usar configService para expiresIn del access token', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
-      db.query.mockResolvedValueOnce(undefined);
       jwtService.sign.mockReturnValueOnce('access-token');
       jwtService.sign.mockReturnValueOnce('refresh-token');
       jwtService.decode.mockReturnValueOnce(mockDecodedToken);
@@ -387,23 +457,24 @@ describe('AuthService', () => {
       await service.login({ email: 'admin@test.com', password: 'Admin123!' });
 
       expect(configService.get).toHaveBeenCalledWith('jwt.expiresIn', '8h');
-      expect(jwtService.sign).toHaveBeenNthCalledWith(1,
+      expect(jwtService.sign).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({ type: 'access' }),
         { expiresIn: '8h' },
       );
     });
 
     it('debe generar refresh token con expiración de 7d', async () => {
-      db.queryOne.mockResolvedValueOnce(mockUser);
+      repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
-      db.query.mockResolvedValueOnce(undefined);
       jwtService.sign.mockReturnValueOnce('access-token');
       jwtService.sign.mockReturnValueOnce('refresh-token');
       jwtService.decode.mockReturnValueOnce(mockDecodedToken);
 
       await service.login({ email: 'admin@test.com', password: 'Admin123!' });
 
-      expect(jwtService.sign).toHaveBeenNthCalledWith(2,
+      expect(jwtService.sign).toHaveBeenNthCalledWith(
+        2,
         expect.objectContaining({ type: 'refresh' }),
         { expiresIn: '7d' },
       );

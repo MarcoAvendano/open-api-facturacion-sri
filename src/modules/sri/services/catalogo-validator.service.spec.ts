@@ -1,23 +1,56 @@
 import { Test } from '@nestjs/testing';
 import { CatalogoValidatorService } from './catalogo-validator.service';
-import { DatabaseService } from '../../../database/database.service';
+import { CatalogosVigentesRepository } from '../catalogos-vigentes.repository';
 
 describe('CatalogoValidatorService', () => {
   let service: CatalogoValidatorService;
-  let db: jest.Mocked<DatabaseService>;
+  let repository: jest.Mocked<CatalogosVigentesRepository>;
 
   // ── Mock data ─────────────────────────────────────────────────
 
   const mockTarifasRows = [
-    { codigo_porcentaje: '2', descripcion: 'IVA 12%', porcentaje: '12.00', impuesto_codigo: '2', impuesto_nombre: 'IVA' },
-    { codigo_porcentaje: '0', descripcion: 'IVA 0%', porcentaje: '0.00', impuesto_codigo: '2', impuesto_nombre: 'IVA' },
-    { codigo_porcentaje: '5', descripcion: 'IVA 5%', porcentaje: '5.00', impuesto_codigo: '2', impuesto_nombre: 'IVA' },
+    {
+      codigo_porcentaje: '2',
+      descripcion: 'IVA 12%',
+      porcentaje: '12.00',
+      impuesto_codigo: '2',
+      impuesto_nombre: 'IVA',
+    },
+    {
+      codigo_porcentaje: '0',
+      descripcion: 'IVA 0%',
+      porcentaje: '0.00',
+      impuesto_codigo: '2',
+      impuesto_nombre: 'IVA',
+    },
+    {
+      codigo_porcentaje: '5',
+      descripcion: 'IVA 5%',
+      porcentaje: '5.00',
+      impuesto_codigo: '2',
+      impuesto_nombre: 'IVA',
+    },
   ];
 
   const mockRetencionesRows = [
-    { tipo: 'RENTA', codigo: '312', descripcion: 'Servicios profesionales', porcentaje: '1.00' },
-    { tipo: 'IVA', codigo: '701', descripcion: 'Retención IVA 10%', porcentaje: '10.00' },
-    { tipo: 'ISD', codigo: '451', descripcion: 'ISD salida', porcentaje: '2.00' },
+    {
+      tipo: 'RENTA',
+      codigo: '312',
+      descripcion: 'Servicios profesionales',
+      porcentaje: '1.00',
+    },
+    {
+      tipo: 'IVA',
+      codigo: '701',
+      descripcion: 'Retención IVA 10%',
+      porcentaje: '10.00',
+    },
+    {
+      tipo: 'ISD',
+      codigo: '451',
+      descripcion: 'ISD salida',
+      porcentaje: '2.00',
+    },
   ];
 
   const mockFormasPagoRows = [
@@ -27,9 +60,24 @@ describe('CatalogoValidatorService', () => {
   ];
 
   const mockTiposIdentRows = [
-    { codigo: '04', descripcion: 'RUC', longitud: 13, regex_validacion: '^\\d{13}$' },
-    { codigo: '05', descripcion: 'Cédula', longitud: 10, regex_validacion: '^\\d{10}$' },
-    { codigo: '07', descripcion: 'Consumidor Final', longitud: 13, regex_validacion: null },
+    {
+      codigo: '04',
+      descripcion: 'RUC',
+      longitud: 13,
+      regex_validacion: '^\\d{13}$',
+    },
+    {
+      codigo: '05',
+      descripcion: 'Cédula',
+      longitud: 10,
+      regex_validacion: '^\\d{10}$',
+    },
+    {
+      codigo: '07',
+      descripcion: 'Consumidor Final',
+      longitud: 13,
+      regex_validacion: null,
+    },
   ];
 
   const mockDocsSustentoRows = [
@@ -42,46 +90,42 @@ describe('CatalogoValidatorService', () => {
     { codigo: '02', descripcion: 'Compra' },
   ];
 
-  function setupDbMock() {
-    db.query.mockImplementation(async (sql: string) => {
-      if (sql.includes('catalogo_tarifas_impuesto')) {
-        return { rows: mockTarifasRows } as any;
-      }
-      if (sql.includes('catalogo_retenciones')) {
-        return { rows: mockRetencionesRows } as any;
-      }
-      if (sql.includes('catalogo_formas_pago')) {
-        return { rows: mockFormasPagoRows } as any;
-      }
-      if (sql.includes('catalogo_tipos_identificacion')) {
-        return { rows: mockTiposIdentRows } as any;
-      }
-      if (sql.includes('catalogo_documentos_sustento')) {
-        return { rows: mockDocsSustentoRows } as any;
-      }
-      if (sql.includes('catalogo_motivos_traslado')) {
-        return { rows: mockMotivosTrasladoRows } as any;
-      }
-      return { rows: [] } as any;
-    });
+  function setupRepositoryMock() {
+    repository.findTarifas.mockResolvedValue(mockTarifasRows);
+    repository.findRetenciones.mockResolvedValue(mockRetencionesRows);
+    repository.findFormasPago.mockResolvedValue(mockFormasPagoRows);
+    repository.findTiposIdentificacion.mockResolvedValue(mockTiposIdentRows);
+    repository.findDocumentosSustento.mockResolvedValue(mockDocsSustentoRows);
+    repository.findMotivosTraslado.mockResolvedValue(mockMotivosTrasladoRows);
   }
+
+  const countQueries = () =>
+    Object.values(repository).reduce(
+      (total, method: jest.Mock) => total + method.mock.calls.length,
+      0,
+    );
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         CatalogoValidatorService,
         {
-          provide: DatabaseService,
+          provide: CatalogosVigentesRepository,
           useValue: {
-            query: jest.fn(),
+            findTarifas: jest.fn(),
+            findRetenciones: jest.fn(),
+            findFormasPago: jest.fn(),
+            findTiposIdentificacion: jest.fn(),
+            findDocumentosSustento: jest.fn(),
+            findMotivosTraslado: jest.fn(),
           },
         },
       ],
     }).compile();
 
     service = moduleRef.get<CatalogoValidatorService>(CatalogoValidatorService);
-    db = moduleRef.get(DatabaseService);
-    setupDbMock();
+    repository = moduleRef.get(CatalogosVigentesRepository);
+    setupRepositoryMock();
   });
 
   afterEach(() => {
@@ -311,7 +355,7 @@ describe('CatalogoValidatorService', () => {
     it('debe retornar tarifas filtradas por codigo de impuesto', async () => {
       const result = await service.getTarifasVigentes('2');
       expect(result).toHaveLength(3);
-      expect(result.every(t => t.impuesto_codigo === '2')).toBe(true);
+      expect(result.every((t) => t.impuesto_codigo === '2')).toBe(true);
     });
 
     it('debe retornar array vacio cuando no hay tarifas para el impuesto', async () => {
@@ -371,16 +415,16 @@ describe('CatalogoValidatorService', () => {
       await service.validateImpuesto('2', '2');
 
       // loadCache hace 6 queries por carga
-      const totalQueries = db.query.mock.calls.length;
+      const totalQueries = countQueries();
       expect(totalQueries).toBe(6);
     });
 
     it('debe recargar cache despues de forceRefreshCache', async () => {
       await service.validateImpuesto('2', '2');
-      const queriesAfterFirst = db.query.mock.calls.length;
+      const queriesAfterFirst = countQueries();
 
       await service.forceRefreshCache();
-      const queriesAfterRefresh = db.query.mock.calls.length;
+      const queriesAfterRefresh = countQueries();
 
       expect(queriesAfterRefresh).toBe(queriesAfterFirst + 6);
     });
@@ -391,7 +435,7 @@ describe('CatalogoValidatorService', () => {
       await service.validateRetencion('RENTA', '312');
       await service.validateTipoIdentificacion('04');
 
-      const totalQueries = db.query.mock.calls.length;
+      const totalQueries = countQueries();
       expect(totalQueries).toBe(6);
     });
   });
@@ -400,9 +444,13 @@ describe('CatalogoValidatorService', () => {
 
   describe('loadCache error handling', () => {
     it('debe propagar error cuando la BD falla', async () => {
-      db.query.mockRejectedValueOnce(new Error('DB connection failed'));
+      repository.findTarifas.mockRejectedValueOnce(
+        new Error('DB connection failed'),
+      );
 
-      await expect(service.validateImpuesto('2', '2')).rejects.toThrow('DB connection failed');
+      await expect(service.validateImpuesto('2', '2')).rejects.toThrow(
+        'DB connection failed',
+      );
     });
   });
 });

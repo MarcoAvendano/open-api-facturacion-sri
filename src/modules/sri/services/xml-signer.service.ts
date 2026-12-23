@@ -8,14 +8,9 @@ import { Crypto } from '@peculiar/webcrypto';
 import * as xadesjs from 'xadesjs';
 import * as xmlCore from 'xml-core';
 import { DOMParser, XMLSerializer } from 'xmldom';
-import { DatabaseService } from '../../../database';
+import { EmisoresRepository } from '../../emisores/emisores.repository';
 import { EncryptionService } from '../../../common/services/encryption.service';
 import { STORAGE_PATHS } from '../../../common/utils/storage-paths';
-
-interface EmisorCertificado {
-  certificado_nombre: string;
-  certificado_password_encrypted: string;
-}
 
 /**
  * Servicio para firmar documentos XML con firma digital XAdES-BES
@@ -33,16 +28,22 @@ export class XmlSignerService implements OnModuleInit {
   private certificateChain: string[] = [];
   private crypto: Crypto;
 
-  // Cache de certificados por RUC con TTL para evitar usar certificados vencidos
+  // Cache de certificados por RUC con TTL para evitar usar certificados vencidos.
+  // `referencia` identifica el certificado con el que se llenó la entrada.
   private emisorCertificateCache: Map<
     string,
-    { privateKey: CryptoKey; certificate: string; loadedAt: number }
+    {
+      privateKey: CryptoKey;
+      certificate: string;
+      loadedAt: number;
+      referencia: string;
+    }
   > = new Map();
   private readonly CERT_CACHE_TTL_MS: number;
 
   constructor(
     private configService: ConfigService,
-    private db: DatabaseService,
+    private emisoresRepository: EmisoresRepository,
     private encryptionService: EncryptionService,
   ) {
     this.crypto = new Crypto();
@@ -279,46 +280,54 @@ export class XmlSignerService implements OnModuleInit {
   }
 
   /**
-   * Load certificate for a specific emisor from database
-   * Returns cached version if available
+   * Load certificate for a specific emisor from database.
+   * The emisor's certificate reference is read on every call, so a deleted,
+   * replaced or relinked certificate stops signing at once in every process;
+   * the cached key is used only while that reference is unchanged.
    */
   async loadEmisorCertificate(
     ruc: string,
   ): Promise<{ privateKey: CryptoKey; certificate: string }> {
-    // Check cache first (with TTL)
-    const cached = this.emisorCertificateCache.get(ruc);
-    const now = Date.now();
-    if (cached && now - cached.loadedAt < this.CERT_CACHE_TTL_MS) {
-      this.logger.debug(`Usando certificado cacheado para emisor RUC: ${ruc}`);
-      return { privateKey: cached.privateKey, certificate: cached.certificate };
-    }
-
-    if (cached) {
-      this.logger.log(
-        `Cache de certificado expirado para RUC: ${ruc}, recargando...`,
-      );
-      this.emisorCertificateCache.delete(ruc);
-    }
-
-    this.logger.log(`Cargando certificado desde BD para emisor RUC: ${ruc}`);
-
     // Get certificate info from database
-    const emisor = await this.db.queryOne<EmisorCertificado>(
-      `SELECT certificado_nombre, certificado_password_encrypted 
-       FROM emisores 
-       WHERE ruc = $1 AND estado = 'ACTIVO'`,
-      [ruc],
-    );
+    const emisor =
+      await this.emisoresRepository.findCertificadoActivoByRuc(ruc);
 
     if (
       !emisor ||
       !emisor.certificado_nombre ||
       !emisor.certificado_password_encrypted
     ) {
+      this.emisorCertificateCache.delete(ruc);
       throw new Error(
         `El emisor con RUC ${ruc} no tiene certificado configurado. Por favor suba un certificado P12.`,
       );
     }
+
+    const referencia = JSON.stringify([
+      emisor.certificado_nombre,
+      emisor.certificado_password_encrypted,
+      emisor.certificado_updated_at,
+    ]);
+
+    // Check cache (same reference, within TTL)
+    const cached = this.emisorCertificateCache.get(ruc);
+    if (
+      cached &&
+      cached.referencia === referencia &&
+      Date.now() - cached.loadedAt < this.CERT_CACHE_TTL_MS
+    ) {
+      this.logger.debug(`Usando certificado cacheado para emisor RUC: ${ruc}`);
+      return { privateKey: cached.privateKey, certificate: cached.certificate };
+    }
+
+    if (cached) {
+      this.logger.log(
+        `Cache de certificado expirado o reemplazado para RUC: ${ruc}, recargando...`,
+      );
+      this.emisorCertificateCache.delete(ruc);
+    }
+
+    this.logger.log(`Cargando certificado desde BD para emisor RUC: ${ruc}`);
 
     // Decrypt password
     const password = await this.decryptPassword(
@@ -376,7 +385,12 @@ export class XmlSignerService implements OnModuleInit {
     );
 
     // Cache the result with timestamp
-    const result = { privateKey, certificate, loadedAt: Date.now() };
+    const result = {
+      privateKey,
+      certificate,
+      loadedAt: Date.now(),
+      referencia,
+    };
     this.emisorCertificateCache.set(ruc, result);
     this.logger.log(
       `Certificado para emisor RUC ${ruc} cargado y cacheado exitosamente`,

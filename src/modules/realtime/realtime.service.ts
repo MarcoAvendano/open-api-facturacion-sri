@@ -4,6 +4,7 @@ import { Subject, Observable } from 'rxjs';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { EventOwnerService } from '../../common/events/event-owner.service';
 
 export interface RealtimeEvent {
   event: string;
@@ -22,23 +23,31 @@ export class RealtimeService {
   private readonly logger = new Logger(RealtimeService.name);
   private readonly connections = new Map<string, ClientConnection>();
   private readonly jwtSecret: string;
+  /** Última entrega en curso de cada comprobante, para conservar su orden. */
+  private readonly pending = new Map<unknown, Promise<void>>();
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly eventOwner: EventOwnerService,
   ) {
     this.jwtSecret = this.configService.get<string>('jwt.secret')!;
   }
 
   validateToken(token: string): JwtPayload | null {
     try {
-      return this.jwtService.verify<JwtPayload>(token, { secret: this.jwtSecret });
+      return this.jwtService.verify<JwtPayload>(token, {
+        secret: this.jwtSecret,
+      });
     } catch {
       return null;
     }
   }
 
-  createConnection(clientId: string, payload: JwtPayload): Observable<RealtimeEvent> {
+  createConnection(
+    clientId: string,
+    payload: JwtPayload,
+  ): Observable<RealtimeEvent> {
     const subject = new Subject<RealtimeEvent>();
     const connection: ClientConnection = {
       id: clientId,
@@ -47,7 +56,9 @@ export class RealtimeService {
       subject,
     };
     this.connections.set(clientId, connection);
-    this.logger.log(`Cliente SSE conectado: ${clientId} (tenant: ${payload.tenantId}, rol: ${payload.rol})`);
+    this.logger.log(
+      `Cliente SSE conectado: ${clientId} (tenant: ${payload.tenantId}, rol: ${payload.rol})`,
+    );
 
     return new Observable<RealtimeEvent>((subscriber) => {
       const sub = subject.subscribe(subscriber);
@@ -67,78 +78,135 @@ export class RealtimeService {
     }
   }
 
-  private broadcast(event: string, data: Record<string, unknown>, tenantId?: string | null): void {
+  /** Solo para datos compartidos por todos los tenants (plantillas). */
+  private broadcastToAll(event: string, data: Record<string, unknown>): void {
     for (const conn of this.connections.values()) {
-      if (tenantId && conn.rol !== UserRole.SUPERADMIN && conn.tenantId !== tenantId) {
-        continue;
-      }
       conn.subject.next({ event, data });
     }
   }
 
+  /** Al tenant dueño y a SUPERADMIN; sin dueño conocido, solo a SUPERADMIN. */
+  private sendToTenant(
+    event: string,
+    data: Record<string, unknown>,
+    tenantId: string | null | undefined,
+  ): void {
+    for (const conn of this.connections.values()) {
+      if (
+        conn.rol === UserRole.SUPERADMIN ||
+        (tenantId && conn.tenantId === tenantId)
+      ) {
+        conn.subject.next({ event, data });
+      }
+    }
+  }
+
+  /** Los emisores de estos eventos no indican tenant: hay que resolverlo. */
+  private sendComprobante(
+    event: string,
+    data: Record<string, unknown>,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    const clave = payload.claveAcceso;
+    const previous = this.pending.get(clave) ?? Promise.resolve();
+    const delivery = previous.then(async () => {
+      const owner = await this.eventOwner.resolve(payload);
+      this.sendToTenant(event, data, owner?.tenantId);
+    });
+
+    const settled = delivery
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.pending.get(clave) === settled) this.pending.delete(clave);
+      });
+    this.pending.set(clave, settled);
+    return delivery;
+  }
+
   @OnEvent('comprobante.autorizado')
-  handleComprobanteAutorizado(payload: any): void {
-    this.broadcast('comprobante.autorizado', {
-      claveAcceso: payload.claveAcceso,
-      estado: payload.estado,
-      tipoComprobante: payload.tipoComprobante,
-    }, payload.tenantId);
+  handleComprobanteAutorizado(payload: any): Promise<void> {
+    return this.sendComprobante(
+      'comprobante.autorizado',
+      {
+        claveAcceso: payload.claveAcceso,
+        estado: payload.estado,
+        tipoComprobante: payload.tipoComprobante,
+      },
+      payload,
+    );
   }
 
   @OnEvent('comprobante.rechazado')
-  handleComprobanteRechazado(payload: any): void {
-    this.broadcast('comprobante.rechazado', {
-      claveAcceso: payload.claveAcceso,
-      estado: payload.estado,
-      tipoComprobante: payload.tipoComprobante,
-    }, payload.tenantId);
+  handleComprobanteRechazado(payload: any): Promise<void> {
+    return this.sendComprobante(
+      'comprobante.rechazado',
+      {
+        claveAcceso: payload.claveAcceso,
+        estado: payload.estado,
+        tipoComprobante: payload.tipoComprobante,
+      },
+      payload,
+    );
   }
 
   @OnEvent('comprobante.creado')
-  handleComprobanteCreado(payload: any): void {
-    this.broadcast('comprobante.creado', {
-      claveAcceso: payload.claveAcceso,
-      estado: payload.estado,
-      tipoComprobante: payload.tipoComprobante,
-    }, payload.tenantId);
+  handleComprobanteCreado(payload: any): Promise<void> {
+    return this.sendComprobante(
+      'comprobante.creado',
+      {
+        claveAcceso: payload.claveAcceso,
+        estado: payload.estado,
+        tipoComprobante: payload.tipoComprobante,
+      },
+      payload,
+    );
   }
 
   @OnEvent('comprobante.anulado')
-  handleComprobanteAnulado(payload: any): void {
-    this.broadcast('comprobante.anulado', {
-      claveAcceso: payload.claveAcceso,
-    }, payload.tenantId);
+  handleComprobanteAnulado(payload: any): Promise<void> {
+    return this.sendComprobante(
+      'comprobante.anulado',
+      {
+        claveAcceso: payload.claveAcceso,
+      },
+      payload,
+    );
   }
 
   @OnEvent('comprobante.persistencia_fallida')
-  handleComprobantePersistenciaFallida(payload: any): void {
+  handleComprobantePersistenciaFallida(payload: any): Promise<void> {
     this.logger.warn(
       `Persistencia fallida para comprobante ${payload.claveAcceso}`,
     );
-    this.broadcast('comprobante.persistencia_fallida', {
-      claveAcceso: payload.claveAcceso,
-      tipoComprobante: payload.tipoComprobante,
-      emisorRuc: payload.emisorRuc,
-    }, payload.tenantId);
+    return this.sendComprobante(
+      'comprobante.persistencia_fallida',
+      {
+        claveAcceso: payload.claveAcceso,
+        tipoComprobante: payload.tipoComprobante,
+        emisorRuc: payload.emisorRuc,
+      },
+      payload,
+    );
   }
 
   @OnEvent('plantilla.creada')
   handlePlantillaCreada(payload: any): void {
-    this.broadcast('plantilla.creada', payload);
+    this.broadcastToAll('plantilla.creada', payload);
   }
 
   @OnEvent('plantilla.eliminada')
   handlePlantillaEliminada(payload: any): void {
-    this.broadcast('plantilla.eliminada', payload);
+    this.broadcastToAll('plantilla.eliminada', payload);
   }
 
   @OnEvent('certificado.subido')
   handleCertificadoSubido(payload: any): void {
-    this.broadcast('certificado.subido', payload, payload.tenantId);
+    this.sendToTenant('certificado.subido', payload, payload.tenantId);
   }
 
   @OnEvent('certificado.eliminado')
   handleCertificadoEliminado(payload: any): void {
-    this.broadcast('certificado.eliminado', payload, payload.tenantId);
+    const { tenantId, ...data } = payload;
+    this.sendToTenant('certificado.eliminado', data, tenantId);
   }
 }
