@@ -51,7 +51,8 @@ describe('paridad Drizzle / pg', () => {
           if (/json/.test(ty)) return `'{"a":[1,"x",null]}'`;
           if (ty === 'inet') return `'2001:db8::1/64'`;
           if (ty === 'bytea') return `'\\x00ff10'`;
-          return `'9'`;
+          // '1' también cumple el CHECK de api_keys.ambiente
+          return `'1'`;
         });
         await db.query(
           `INSERT INTO ${name} (${columns.map((c) => c.c).join(',')}) VALUES (${values.join(',')})`,

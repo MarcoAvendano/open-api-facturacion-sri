@@ -15,6 +15,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import type { UserRole } from '../modules/auth/dto/auth.dto';
+import type { Ambiente } from '../modules/sri/constants/sri.enums';
 import { bytea, localDate } from './column-types';
 
 /**
@@ -824,6 +825,41 @@ export const usuarios = pgTable(
 export type UsuariosSelect = typeof usuarios.$inferSelect;
 export type UsuariosInsert = typeof usuarios.$inferInsert;
 export type UsuariosUpdate = UpdateOf<UsuariosInsert>;
+
+export const api_keys = pgTable(
+  'api_keys',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    tenant_id: uuid().notNull(),
+    nombre: varchar({ length: 100 }).notNull(),
+    ambiente: varchar({ length: 1 }).$type<Ambiente>().notNull(),
+    key_hash: varchar({ length: 64 }).notNull(),
+    key_hint: varchar({ length: 20 }).notNull(),
+    creado_por: uuid(),
+    expira_at: timestamp({ withTimezone: true, mode: 'date' }),
+    ultimo_uso_at: timestamp({ withTimezone: true, mode: 'date' }),
+    revocada_at: timestamp({ withTimezone: true, mode: 'date' }),
+    created_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.creado_por],
+      foreignColumns: [usuarios.id],
+      name: 'api_keys_creado_por_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'api_keys_tenant_id_fkey',
+    }).onDelete('cascade'),
+    unique('api_keys_key_hash_key').on(table.key_hash),
+  ],
+);
+export type ApiKeysSelect = typeof api_keys.$inferSelect;
+export type ApiKeysInsert = typeof api_keys.$inferInsert;
+export type ApiKeysUpdate = UpdateOf<ApiKeysInsert>;
 
 export const catalogo_tarifas_impuesto = pgTable(
   'catalogo_tarifas_impuesto',

@@ -8,6 +8,7 @@ import {
   IsUUID,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { Ambiente } from '../../sri/constants/sri.enums';
 
 export enum UserRole {
   SUPERADMIN = 'SUPERADMIN',
@@ -102,6 +103,11 @@ export class JwtPayload {
   rol: UserRole;
   tenantId: string | null;
   type?: 'access' | 'refresh';
+  /**
+   * Presente solo si la petición se autenticó con una API key en vez de un JWT.
+   * En ese caso `sub` es el id de la key, no el de un usuario.
+   */
+  apiKey?: { id: string; ambiente: Ambiente };
   iat?: number;
   exp?: number;
 }
