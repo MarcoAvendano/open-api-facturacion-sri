@@ -26,6 +26,22 @@ describe('AuthService', () => {
     rol: UserRole.SUPERADMIN,
     tenant_id: null,
     activo: true,
+    tenant_estado: null as string | null,
+  };
+
+  /** Estado vigente en la base del usuario que trae el token. */
+  const status = {
+    id: 'user-uuid-1',
+    email: 'admin@test.com',
+    rol: UserRole.SUPERADMIN as UserRole,
+    tenant_id: null as string | null,
+    activo: true,
+    tenant_estado: null as string | null,
+  };
+  const tenantUser = {
+    rol: UserRole.ADMIN,
+    tenant_id: 'tenant-uuid',
+    tenant_estado: 'ACTIVO',
   };
 
   const mockDecodedToken = {
@@ -143,6 +159,37 @@ describe('AuthService', () => {
       );
     });
 
+    it.each(['SUSPENDIDO', 'INACTIVO'])(
+      'debe rechazar el login si el tenant está %s',
+      async (tenant_estado) => {
+        repository.findByEmail.mockResolvedValue({
+          ...mockUser,
+          ...tenantUser,
+          tenant_estado,
+        });
+        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+        await expect(service.login(loginDto)).rejects.toThrow(
+          new UnauthorizedException('El tenant está suspendido o inactivo'),
+        );
+        expect(repository.updateLastLogin).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      },
+    );
+
+    it('no revela la suspensión si la contraseña es incorrecta', async () => {
+      repository.findByEmail.mockResolvedValue({
+        ...mockUser,
+        ...tenantUser,
+        tenant_estado: 'SUSPENDIDO',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(service.login(loginDto)).rejects.toThrow(
+        'Credenciales inválidas',
+      );
+    });
+
     it('debe llamar bcrypt.compare con la contraseña y el hash', async () => {
       repository.findByEmail.mockResolvedValueOnce(mockUser);
       (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
@@ -170,10 +217,7 @@ describe('AuthService', () => {
 
     it('debe refrescar tokens exitosamente con un refresh token válido', async () => {
       jwtService.verify.mockReturnValue(refreshPayload);
-      repository.findStatus.mockResolvedValue({
-        id: 'user-uuid-1',
-        activo: true,
-      });
+      repository.findStatus.mockResolvedValue(status);
       jwtService.sign
         .mockReturnValueOnce('new-access-token')
         .mockReturnValueOnce('new-refresh-token');
@@ -214,14 +258,68 @@ describe('AuthService', () => {
 
     it('debe lanzar UnauthorizedException si el usuario está inactivo en BD', async () => {
       jwtService.verify.mockReturnValueOnce(refreshPayload);
-      repository.findStatus.mockResolvedValueOnce({
-        id: 'user-uuid-1',
-        activo: false,
-      });
+      repository.findStatus.mockResolvedValueOnce({ ...status, activo: false });
 
       await expect(service.refreshToken(refreshDto)).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+  });
+
+  describe('refreshToken con datos vigentes', () => {
+    const refreshPayload: JwtPayload = {
+      sub: 'user-uuid-1',
+      email: 'viejo@test.com',
+      rol: UserRole.SUPERADMIN,
+      tenantId: null,
+      type: 'refresh',
+    };
+    const refresh = () => service.refreshToken({ refreshToken: 'token' });
+
+    beforeEach(() => {
+      jwtService.verify.mockReset().mockReturnValue(refreshPayload);
+      repository.findStatus.mockReset();
+      jwtService.sign.mockReset().mockReturnValue('token');
+    });
+
+    it('firma el email, rol y tenant de la base, no los del token', async () => {
+      repository.findStatus.mockResolvedValue({ ...status, ...tenantUser });
+      jwtService.decode.mockReturnValueOnce(mockDecodedToken);
+
+      const result = await refresh();
+
+      const vigente = {
+        email: 'admin@test.com',
+        rol: UserRole.ADMIN,
+        tenantId: 'tenant-uuid',
+      };
+      expect(result.user).toEqual({ id: 'user-uuid-1', ...vigente });
+      for (const type of ['access', 'refresh']) {
+        expect(jwtService.sign).toHaveBeenCalledWith(
+          { sub: 'user-uuid-1', ...vigente, type },
+          expect.anything(),
+        );
+      }
+    });
+
+    it('rechaza el refresh si el tenant está suspendido', async () => {
+      repository.findStatus.mockResolvedValue({
+        ...status,
+        ...tenantUser,
+        tenant_estado: 'SUSPENDIDO',
+      });
+
+      await expect(refresh()).rejects.toThrow(
+        new UnauthorizedException('Refresh token inválido o expirado'),
+      );
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('no convierte un fallo de la base en un 401', async () => {
+      const dbError = new Error('conexión perdida');
+      repository.findStatus.mockRejectedValue(dbError);
+
+      await expect(refresh()).rejects.toBe(dbError);
     });
   });
 
@@ -375,10 +473,7 @@ describe('AuthService', () => {
     };
 
     it('debe retornar el payload si el usuario existe y está activo', async () => {
-      repository.findStatus.mockResolvedValueOnce({
-        id: 'user-uuid-1',
-        activo: true,
-      });
+      repository.findStatus.mockResolvedValueOnce(status);
 
       const result = await service.validatePayload(payload);
 
@@ -397,21 +492,60 @@ describe('AuthService', () => {
     });
 
     it('debe lanzar UnauthorizedException si el usuario está inactivo', async () => {
-      repository.findStatus.mockResolvedValue({
-        id: 'user-uuid-1',
-        activo: false,
-      });
+      repository.findStatus.mockResolvedValue({ ...status, activo: false });
 
       await expect(service.validatePayload(payload)).rejects.toThrow(
         UnauthorizedException,
       );
     });
 
-    it('debe rechazar refresh tokens usados como access tokens', async () => {
-      repository.findStatus.mockResolvedValue({
-        id: 'user-uuid-1',
-        activo: true,
+    it('usa el email, rol y tenant de la base, no los del token', async () => {
+      repository.findStatus.mockResolvedValueOnce({ ...status, ...tenantUser });
+
+      expect(await service.validatePayload(payload)).toEqual({
+        ...payload,
+        rol: UserRole.ADMIN,
+        tenantId: 'tenant-uuid',
       });
+    });
+
+    it('corta el acceso al suspender el tenant y lo devuelve al reactivarlo', async () => {
+      const withEstado = (tenant_estado: string) =>
+        repository.findStatus.mockResolvedValueOnce({
+          ...status,
+          ...tenantUser,
+          tenant_estado,
+        });
+
+      for (const estado of ['SUSPENDIDO', 'INACTIVO']) {
+        withEstado(estado);
+        await expect(service.validatePayload(payload)).rejects.toThrow(
+          new UnauthorizedException('El tenant está suspendido o inactivo'),
+        );
+      }
+      withEstado('ACTIVO');
+      await expect(service.validatePayload(payload)).resolves.toMatchObject({
+        tenantId: 'tenant-uuid',
+      });
+    });
+
+    it('no afecta a un SUPERADMIN ni a un usuario sin tenant', async () => {
+      repository.findStatus.mockResolvedValueOnce({
+        ...status,
+        tenant_id: 'tenant-uuid',
+        tenant_estado: 'SUSPENDIDO',
+      });
+      await expect(service.validatePayload(payload)).resolves.toBeDefined();
+
+      repository.findStatus.mockResolvedValueOnce({
+        ...status,
+        rol: UserRole.USER,
+      });
+      await expect(service.validatePayload(payload)).resolves.toBeDefined();
+    });
+
+    it('debe rechazar refresh tokens usados como access tokens', async () => {
+      repository.findStatus.mockResolvedValue(status);
 
       await expect(
         service.validatePayload({ ...payload, type: 'refresh' }),

@@ -45,6 +45,7 @@ describe('AuthRepository', () => {
       ...created,
       password_hash: 'hash',
       activo: true,
+      tenant_estado: 'ACTIVO',
     });
   });
 
@@ -109,14 +110,22 @@ describe('AuthRepository', () => {
     ]);
   });
 
-  it('obtiene el estado de un usuario', async () => {
-    const user = await createUser('estado@test.com');
+  it('obtiene los datos vigentes de un usuario y el estado de su tenant', async () => {
+    const withTenant = await createUser('estado1@test.com', inactiveTenant);
+    const withoutTenant = await createUser('estado2@test.com');
     await db.query('UPDATE usuarios SET activo = false WHERE id = $1', [
-      user.id,
+      withoutTenant.id,
     ]);
-    expect(await repository.findStatus(user.id)).toEqual({
-      id: user.id,
+
+    expect(await repository.findStatus(withTenant.id)).toEqual({
+      ...withTenant,
+      activo: true,
+      tenant_estado: 'INACTIVO',
+    });
+    expect(await repository.findStatus(withoutTenant.id)).toEqual({
+      ...withoutTenant,
       activo: false,
+      tenant_estado: null,
     });
   });
 

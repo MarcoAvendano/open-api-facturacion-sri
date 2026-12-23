@@ -12,9 +12,13 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 - **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
 - **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
+- **Tenants:** `GET /tenants?q=` busca por nombre, combinable con los demás filtros.
 
 ### Seguridad
 
+- **Suspensión de tenants:** los usuarios de un tenant `SUSPENDIDO` o `INACTIVO` ya no pueden iniciar sesión, renovarla, usar la API ni abrir `/realtime/events`. Antes solo se bloqueaban sus API keys.
+- El rol y el tenant de cada petición salen de la base y no del token: un cambio de rol se aplica de inmediato.
+- `/realtime/events` rechaza también usuarios inactivos y refresh tokens.
 - **Aislamiento por RUC:** un emisor sin tenant ya no es accesible para usuarios que no son SUPERADMIN.
 - El RUC es único en todo el sistema (antes, único por tenant).
 

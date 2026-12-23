@@ -22,8 +22,10 @@ export class AuthRepository {
         rol: usuarios.rol,
         tenant_id: usuarios.tenant_id,
         activo: usuarios.activo,
+        tenant_estado: tenants.estado,
       })
       .from(usuarios)
+      .leftJoin(tenants, eq(tenants.id, usuarios.tenant_id))
       .where(eq(usuarios.email, email))
       .limit(1);
     return user as typeof user | undefined;
@@ -86,10 +88,19 @@ export class AuthRepository {
     return user as typeof user | undefined;
   }
 
+  /** Datos vigentes que deciden el acceso de un usuario ya autenticado. */
   async findStatus(userId: string) {
     const [user] = await this.db.orm
-      .select({ id: usuarios.id, activo: usuarios.activo })
+      .select({
+        id: usuarios.id,
+        email: usuarios.email,
+        rol: usuarios.rol,
+        tenant_id: usuarios.tenant_id,
+        activo: usuarios.activo,
+        tenant_estado: tenants.estado,
+      })
       .from(usuarios)
+      .leftJoin(tenants, eq(tenants.id, usuarios.tenant_id))
       .where(eq(usuarios.id, userId))
       .limit(1);
     return user as typeof user | undefined;

@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { Subject, Observable } from 'rxjs';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { AuthService } from '../auth/auth.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 
@@ -30,18 +31,25 @@ export class RealtimeService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly eventOwner: EventOwnerService,
+    private readonly authService: AuthService,
   ) {
     this.jwtSecret = this.configService.get<string>('jwt.secret')!;
   }
 
-  validateToken(token: string): JwtPayload | null {
+  /**
+   * La ruta es pública (el token llega en la URL), así que aplica aquí las
+   * reglas de acceso que en el resto de la API aplica JwtStrategy.
+   */
+  async validateToken(token: string): Promise<JwtPayload | null> {
+    let payload: JwtPayload;
     try {
-      return this.jwtService.verify<JwtPayload>(token, {
+      payload = this.jwtService.verify<JwtPayload>(token, {
         secret: this.jwtSecret,
       });
     } catch {
       return null;
     }
+    return this.authService.validatePayload(payload);
   }
 
   createConnection(

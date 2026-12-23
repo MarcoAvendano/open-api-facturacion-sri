@@ -1,8 +1,10 @@
 import { Test } from '@nestjs/testing';
+import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { RealtimeService } from './realtime.service';
 import { UserRole } from '../auth/dto/auth.dto';
+import { AuthService } from '../auth/auth.service';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 
 describe('RealtimeService', () => {
@@ -10,6 +12,7 @@ describe('RealtimeService', () => {
   let jwtService: { verify: jest.Mock };
   let configService: { get: jest.Mock };
   let resolver: { resolve: jest.Mock };
+  let authService: { validatePayload: jest.Mock };
 
   beforeEach(async () => {
     jwtService = {
@@ -34,12 +37,17 @@ describe('RealtimeService', () => {
 
     resolver = { resolve: jest.fn().mockResolvedValue(undefined) };
 
+    authService = {
+      validatePayload: jest.fn((payload: object) => Promise.resolve(payload)),
+    };
+
     const module = await Test.createTestingModule({
       providers: [
         RealtimeService,
         { provide: JwtService, useValue: jwtService },
         { provide: ConfigService, useValue: configService },
         { provide: EventOwnerService, useValue: resolver },
+        { provide: AuthService, useValue: authService },
       ],
     }).compile();
 
@@ -47,16 +55,34 @@ describe('RealtimeService', () => {
   });
 
   describe('validateToken', () => {
-    it('should return payload for valid token', () => {
-      const result = service.validateToken('valid-token');
+    it('should return payload for valid token', async () => {
+      const result = await service.validateToken('valid-token');
       expect(result).toBeDefined();
       expect(result!.sub).toBe('user-1');
       expect(result!.tenantId).toBe('tenant-1');
     });
 
-    it('should return null for invalid token', () => {
-      const result = service.validateToken('invalid-token');
+    it('should return null for invalid token', async () => {
+      const result = await service.validateToken('invalid-token');
       expect(result).toBeNull();
+      expect(authService.validatePayload).not.toHaveBeenCalled();
+    });
+
+    it('aplica las mismas reglas de acceso que el resto de la API', async () => {
+      authService.validatePayload.mockResolvedValueOnce({
+        sub: 'user-1',
+        tenantId: 'tenant-vigente',
+      });
+      expect(await service.validateToken('valid-token')).toEqual({
+        sub: 'user-1',
+        tenantId: 'tenant-vigente',
+      });
+
+      const rejected = new UnauthorizedException(
+        'El tenant está suspendido o inactivo',
+      );
+      authService.validatePayload.mockRejectedValueOnce(rejected);
+      await expect(service.validateToken('valid-token')).rejects.toBe(rejected);
     });
   });
 
