@@ -32,6 +32,7 @@ import { SriModule } from './modules/sri/sri.module';
 import { EmisoresModule } from './modules/emisores/emisores.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { PuntosEmisionModule } from './modules/puntos-emision/puntos-emision.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
@@ -95,6 +96,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     WebhooksModule,
     TenantsModule,
     UsuariosModule,
+    AdminModule,
     PuntosEmisionModule,
     RealtimeModule,
     CatalogosModule,

@@ -326,6 +326,13 @@ POST /sri/factura/emitir
 | `GET` | `/catalogos/documentos-sustento` | Documentos sustento |
 | `GET` | `/catalogos/motivos-traslado` | Motivos traslado (Guía de Remisión) |
 
+### Administración *(solo SUPERADMIN)*
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/admin/resumen` | Conteos de tenants, usuarios, invitaciones y API keys |
+| `GET` | `/admin/salud` | Estado de la base, Redis y el SRI |
+
 ### Usuarios e invitaciones *(solo SUPERADMIN, salvo las públicas)*
 
 | Método | Ruta | Descripción |
