@@ -13,6 +13,7 @@ interface RequestUser {
   sub?: string;
   email?: string;
   tenantId?: string;
+  apiKey?: { id: string };
 }
 
 /**
@@ -46,6 +47,10 @@ export class AuditInterceptor implements NestInterceptor {
 
     const startTime = Date.now();
     const user = (request as Request & { user?: RequestUser }).user;
+    // Con API key `sub` no es un usuario (usuario_id tiene FK a usuarios)
+    const apiKeyId = user?.apiKey?.id;
+    const actor = apiKeyId ? undefined : user;
+    const extra = apiKeyId ? { apiKeyId } : {};
     const url = request.url || '';
     const recurso = this.extractRecurso(url);
     const recursoId = request.params?.['id'] || request.params?.['claveAcceso'];
@@ -56,8 +61,8 @@ export class AuditInterceptor implements NestInterceptor {
         const duracionMs = Date.now() - startTime;
         // Fire-and-forget — no bloquear la respuesta
         void this.auditService.log({
-          usuarioId: user?.sub,
-          usuarioEmail: user?.email,
+          usuarioId: actor?.sub,
+          usuarioEmail: actor?.email,
           tenantId: user?.tenantId,
           ipAddress: request.ip || request.socket?.remoteAddress,
           userAgent: request.headers['user-agent'],
@@ -68,6 +73,7 @@ export class AuditInterceptor implements NestInterceptor {
           metadata: {
             statusCode: response.statusCode,
             path: url,
+            ...extra,
           },
           exitoso: true,
           duracionMs,
@@ -77,8 +83,8 @@ export class AuditInterceptor implements NestInterceptor {
         const duracionMs = Date.now() - startTime;
         // Registrar operaciones fallidas también
         void this.auditService.log({
-          usuarioId: user?.sub,
-          usuarioEmail: user?.email,
+          usuarioId: actor?.sub,
+          usuarioEmail: actor?.email,
           tenantId: user?.tenantId,
           ipAddress: request.ip || request.socket?.remoteAddress,
           userAgent: request.headers['user-agent'],
@@ -89,6 +95,7 @@ export class AuditInterceptor implements NestInterceptor {
           metadata: {
             path: url,
             errorName: error?.name,
+            ...extra,
           },
           exitoso: false,
           error: error?.message,

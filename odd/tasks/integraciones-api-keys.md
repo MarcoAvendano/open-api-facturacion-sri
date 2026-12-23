@@ -21,7 +21,7 @@ Branch: `feat/integraciones-api-keys`. Inline, one commit per task. Checks: `pnp
 
 - [x] T1 (S1, S2, S4) Table, upgrade SQL, repository, service, database tests. Commit 56c7d6f.
 - [x] T2 (S2, S3) Admin endpoints. Commit `feat(integraciones): add API key endpoints`.
-- [ ] T3 (S4-S11) Guard, allowed routes, ambiente, CORS, audit, rate limit. High risk: security.
+- [x] T3 (S4-S11) Guard, allowed routes, ambiente, CORS, audit, rate limit. High risk: security. Commit `feat(integraciones): accept API keys on billing routes`.
 - [ ] T4 Docs, Postman collection, changelog.
 
 ## Log
@@ -32,3 +32,5 @@ Branch: `feat/integraciones-api-keys`. Inline, one commit per task. Checks: `pnp
 - L4: Decision: a separate global `ApiKeyGuard` runs before `JwtAuthGuard`, which lets an already authenticated key through. JWT validation is untouched.
 - L5: Forecast about 900 authored lines; ask for the PR shape only when publishing.
 - L6: Slices so far: T1 (schema and service), T2 (endpoints), T3 (guard) and T4 (docs) are separate commits, each a possible PR.
+- L7: T3 evidence: unit 1142/1142, database 208/208, build OK. `test:e2e` failed 45/45 before the change too. The compiled app ran with NODE_ENV=production on scratch PostgreSQL and Redis: create, use without Origin, other ambiente 403, closed routes 403, both headers 401, audit row, revoke then 401, secret not logged.
+- L8: Older behavior that keys inherit, not changed (S7): `validateRucAccess` finds an emisor by RUC only, so a RUC registered in two tenants, or an emisor without tenant, is not isolated. Test and production share the sequentials.

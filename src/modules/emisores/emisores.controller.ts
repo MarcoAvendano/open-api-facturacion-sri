@@ -27,6 +27,7 @@ import {
 } from './dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 
 @ApiTags('Emisores')
 @ApiBearerAuth('JWT')
@@ -37,6 +38,7 @@ export class EmisoresController {
   constructor(private readonly emisoresService: EmisoresService) {}
 
   @Get()
+  @AllowApiKey()
   @ApiOperation({ summary: 'Listar emisores con paginación keyset' })
   @ApiResponse({
     status: 200,
@@ -55,6 +57,7 @@ export class EmisoresController {
   }
 
   @Get(':id')
+  @AllowApiKey()
   @ApiOperation({ summary: 'Obtener un emisor por ID' })
   @ApiResponse({
     status: 200,

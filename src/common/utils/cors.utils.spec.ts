@@ -57,4 +57,27 @@ describe('createCorsDelegate', () => {
     await http.get('/emisores').expect(200);
     await http.get('/emisores').set('Origin', 'https://otro.test').expect(500);
   });
+
+  it('en producción acepta sin Origin una petición con X-API-Key', async () => {
+    const http = await start(true);
+    await http.get('/emisores').set('X-API-Key', 'k').expect(200);
+    await http.get('/emisores').set('X-API-Key', '').expect(200);
+    await http.post('/pdfs/others/a').set('X-API-Key', 'k').expect(201);
+    await http
+      .get('/emisores')
+      .set('X-API-Key', 'k')
+      .set('Origin', 'https://otro.test')
+      .expect(500);
+  });
+
+  it('no permite X-API-Key a los navegadores', async () => {
+    const http = await start(true);
+    const res = await http
+      .options('/emisores')
+      .set('Origin', ORIGIN)
+      .expect(204);
+    expect(res.headers['access-control-allow-headers']).toBe(
+      'Content-Type,Authorization,X-Tenant-ID,X-Output-Format',
+    );
+  });
 });

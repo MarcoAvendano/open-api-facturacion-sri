@@ -37,7 +37,12 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ConfigService } from '@nestjs/config';
-import { extractRucFromClaveAcceso } from './utils/clave-acceso.utils';
+import {
+  extractAmbienteFromClaveAcceso,
+  extractRucFromClaveAcceso,
+} from './utils/clave-acceso.utils';
+import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
+import type { Ambiente } from './constants';
 import { RideService } from './services/ride.service';
 import {
   CreateFacturaDto,
@@ -84,6 +89,34 @@ export class SriController {
   ): Promise<void> {
     const rucEmisor = extractRucFromClaveAcceso(claveAcceso);
     await this.emisoresService.validateRucAccess(rucEmisor, user);
+    if (this.esDeOtroAmbiente(claveAcceso, user)) {
+      throw new ForbiddenException(
+        'La API key no tiene acceso a este ambiente',
+      );
+    }
+  }
+
+  private esDeOtroAmbiente(claveAcceso: string, user: JwtPayload): boolean {
+    return (
+      !!user.apiKey &&
+      (extractAmbienteFromClaveAcceso(claveAcceso) as Ambiente) !==
+        user.apiKey.ambiente
+    );
+  }
+
+  /** Con API key, el comprobante se emite en el ambiente de la key. */
+  private async validateEmisionAccess(
+    dto: { emisor: { ruc: string }; ambiente?: Ambiente },
+    user: JwtPayload,
+  ): Promise<void> {
+    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    if (!user.apiKey) return;
+    dto.ambiente ||= user.apiKey.ambiente;
+    if (dto.ambiente !== user.apiKey.ambiente) {
+      throw new ForbiddenException(
+        'La API key no tiene acceso a este ambiente',
+      );
+    }
   }
 
   /**
@@ -110,17 +143,22 @@ export class SriController {
     }
   }
 
-  /** Una solicitud ajena responde igual que una inexistente. */
+  /** Una solicitud ajena o de otro ambiente responde como una inexistente. */
   private async findSolicitudAnulacion(solicitudId: string, user: JwtPayload) {
     const solicitud =
       await this.sriService.consultarSolicitudAnulacion(solicitudId);
-    if (!(await this.puedeAnular(solicitud.comprobanteClaveAcceso, user))) {
+    const clave = solicitud.comprobanteClaveAcceso;
+    if (
+      !(await this.puedeAnular(clave, user)) ||
+      this.esDeOtroAmbiente(clave, user)
+    ) {
       throw new BadRequestException(`Solicitud ${solicitudId} no encontrada`);
     }
     return solicitud;
   }
 
   @Post('emitir/factura')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // 10 facturas/min por IP
   @ApiOperation({
@@ -147,11 +185,12 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
     this.logger.log(`POST /sri/emitir/factura`);
     // Validar que el RUC del emisor pertenece al tenant del usuario
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.emitirFactura(dto);
   }
 
   @Post('emitir/nota-credito')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de crédito electrónica',
@@ -176,11 +215,12 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-credito`);
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.emitirNotaCredito(dto);
   }
 
   @Post('emitir/nota-debito')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de débito electrónica',
@@ -204,11 +244,12 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-debito`);
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.emitirNotaDebito(dto);
   }
 
   @Post('emitir/retencion')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir comprobante de retención electrónico',
@@ -232,11 +273,12 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
     this.logger.log(`POST /sri/emitir/retencion`);
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.emitirRetencion(dto);
   }
 
   @Post('emitir/guia-remision')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir guía de remisión electrónica',
@@ -261,11 +303,12 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
     this.logger.log(`POST /sri/emitir/guia-remision`);
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.emitirGuiaRemision(dto);
   }
 
   @Get('autorizar/:claveAcceso')
+  @AllowApiKey()
   @UseGuards(JwtAuthGuard)
   @ApiOperation({
     summary: 'Consultar autorización',
@@ -290,6 +333,7 @@ export class SriController {
   }
 
   @Post('preview/factura')
+  @AllowApiKey()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -306,12 +350,13 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<{ xml: string }> {
     this.logger.log('POST /sri/preview/factura');
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     const xml = await this.sriService.generarXmlPreview(dto);
     return { xml };
   }
 
   @Post('validar')
+  @AllowApiKey()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -382,6 +427,7 @@ export class SriController {
   // ==========================================
 
   @Get('comprobantes')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Listar comprobantes',
     description:
@@ -393,6 +439,7 @@ export class SriController {
     @CurrentUser() user: JwtPayload,
   ): Promise<PaginatedComprobantesDto> {
     this.logger.log('GET /sri/comprobantes');
+    const soloAmbiente = user.apiKey && { ambiente: user.apiKey.ambiente };
 
     if (user.rol !== UserRole.SUPERADMIN) {
       if (query.rucEmisor) {
@@ -419,14 +466,18 @@ export class SriController {
         return this.sriService.listarComprobantes({
           ...query,
           emisorIds: emisoresDelTenant.map((e) => e.id),
+          ...soloAmbiente,
         });
       }
     }
 
-    return this.sriService.listarComprobantes(query);
+    return this.sriService.listarComprobantes(
+      soloAmbiente ? { ...query, ...soloAmbiente } : query,
+    );
   }
 
   @Get('comprobantes/:claveAcceso')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Obtener comprobante por clave de acceso',
     description: 'Obtiene detalle completo de un comprobante',
@@ -453,6 +504,7 @@ export class SriController {
   }
 
   @Get('comprobantes/:claveAcceso/xml')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Descargar XML autorizado',
     description: 'Descarga el XML autorizado del comprobante',
@@ -483,6 +535,7 @@ export class SriController {
   }
 
   @Get('comprobantes/:claveAcceso/ride')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Descargar RIDE (PDF) del comprobante',
     description:
@@ -511,6 +564,7 @@ export class SriController {
   }
 
   @Patch('comprobantes/:claveAcceso/anular')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Anular comprobante',
     description:
@@ -536,6 +590,7 @@ export class SriController {
   }
 
   @Post('comprobantes/:claveAcceso/reintentar')
+  @AllowApiKey()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Reintentar comprobante fallido',
@@ -569,6 +624,7 @@ export class SriController {
   }
 
   @Get('verificar/:claveAcceso')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Verificar estado en SRI',
     description:
@@ -687,6 +743,7 @@ export class SriController {
   // ==========================================
 
   @Post('comprobantes/:claveAcceso/solicitud-anulacion')
+  @AllowApiKey()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Crear solicitud de anulación con aceptación del receptor',
@@ -720,6 +777,7 @@ export class SriController {
   }
 
   @Post('anulaciones/:solicitudId/responder')
+  @AllowApiKey()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Responder solicitud de anulación (aceptar/rechazar)',
@@ -755,6 +813,7 @@ export class SriController {
   }
 
   @Get('anulaciones/:solicitudId')
+  @AllowApiKey()
   @ApiOperation({
     summary: 'Consultar estado de solicitud de anulación',
     description: 'Consulta el estado de una solicitud de anulación.',

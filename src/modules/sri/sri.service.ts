@@ -38,7 +38,7 @@ import {
   GuiaRemisionResponseDto,
   EmisionEncoladaResponseDto,
 } from './dto';
-import { TIPO_COMPROBANTE_DESCRIPCIONES } from './constants';
+import { Ambiente, TIPO_COMPROBANTE_DESCRIPCIONES } from './constants';
 
 @Injectable()
 export class SriService {
@@ -327,6 +327,7 @@ export class SriService {
     limit?: number;
     offset?: number;
     cursor?: string;
+    ambiente?: Ambiente;
   }): Promise<{
     data: any[];
     meta: { total?: number; page: number; limit: number; totalPages?: number };

@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import configuration from './config/configuration';
 import { staticMounts } from './common/files/static-mounts';
@@ -11,6 +11,7 @@ import { staticMounts } from './common/files/static-mounts';
 import { EncryptionModule } from './common/services/encryption.module';
 import { AuditModule } from './common/services/audit.module';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
+import { GLOBAL_GUARDS } from './common/guards/global-guards';
 import { QueueModule } from './common/queues/queue.module';
 import { RedisCacheModule } from './common/cache/redis-cache.module';
 
@@ -19,8 +20,6 @@ import { DatabaseModule } from './database';
 
 // Auth Module
 import { AuthModule } from './modules/auth/auth.module';
-import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
-import { RolesGuard } from './modules/auth/guards/roles.guard';
 
 // Feature Modules
 import { TemplateModule } from './modules/template/template.module';
@@ -100,21 +99,8 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     IntegracionesModule,
   ],
   providers: [
-    // Guard JWT global — protege todos los endpoints excepto @Public()
-    {
-      provide: APP_GUARD,
-      useClass: JwtAuthGuard,
-    },
-    // Guard de roles global
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
-    },
-    // Guard de rate limiting global
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
+    // API key, JWT, roles y límite de peticiones
+    ...GLOBAL_GUARDS,
     // Interceptor de auditoría global
     {
       provide: APP_INTERCEPTOR,
