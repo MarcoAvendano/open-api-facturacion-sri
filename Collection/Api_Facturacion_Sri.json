@@ -465,7 +465,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Actualiza emisor. Valida acceso por tenant."
+            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo."
           },
           "response": []
         },

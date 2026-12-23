@@ -278,7 +278,7 @@ export class CertificateController {
     }
 
     // Validar acceso tenant antes de procesar
-    const emisor = await this.emisoresService.findCertificateHolder(ruc, user);
+    const emisor = await this.emisoresService.validateRucAccess(ruc, user);
 
     const fileName = generateCertificateFilename(file.originalname);
     const filePath = join(STORAGE_PATHS.certs, fileName);

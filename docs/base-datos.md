@@ -13,13 +13,18 @@ Almacena información de los contribuyentes emisores.
 | Columna                  | Tipo        | Descripción                 |
 | ------------------------ | ----------- | --------------------------- |
 | `id`                     | UUID        | Identificador único         |
-| `ruc`                    | VARCHAR(13) | RUC del emisor              |
+| `ruc`                    | VARCHAR(13) | RUC del emisor (único)      |
+| `tenant_id`              | UUID        | Tenant dueño del emisor     |
 | `razon_social`           | VARCHAR     | Razón social                |
 | `nombre_comercial`       | VARCHAR     | Nombre comercial            |
 | `direccion_matriz`       | TEXT        | Dirección matriz            |
 | `obligado_contabilidad`  | BOOLEAN     | Obligado a contabilidad     |
 | `contribuyente_especial` | VARCHAR     | Nro. contribuyente especial |
 | `activo`                 | BOOLEAN     | Estado activo               |
+
+Un RUC pertenece a un solo emisor, y un emisor a un solo tenant. Un emisor sin
+tenant solo es accesible para SUPERADMIN, que puede asignarlo una vez con
+`PUT /emisores/:id` (`tenantId`).
 
 ---
 

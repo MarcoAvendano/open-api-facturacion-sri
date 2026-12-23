@@ -182,6 +182,15 @@ export class UpdateEmisorDto {
     message: `estado debe ser uno de: ${Object.values(EmisorEstado).join(', ')}`,
   })
   estado?: EmisorEstado;
+
+  @ApiPropertyOptional({
+    description:
+      'Solo SUPERADMIN: asigna un emisor sin tenant a un tenant activo',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID()
+  tenantId?: string;
 }
 
 export class EmisorResponseDto {

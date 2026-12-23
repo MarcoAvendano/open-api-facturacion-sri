@@ -1344,11 +1344,11 @@ ALTER TABLE ONLY public.emisores
 
 
 --
--- Name: emisores emisores_tenant_id_ruc_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: emisores emisores_ruc_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.emisores
-    ADD CONSTRAINT emisores_tenant_id_ruc_key UNIQUE (tenant_id, ruc);
+    ADD CONSTRAINT emisores_ruc_key UNIQUE (ruc);
 
 
 --
@@ -1632,13 +1632,6 @@ CREATE INDEX idx_detalles_comprobante ON public.comprobante_detalles USING btree
 --
 
 CREATE INDEX idx_docs_sustento_activo ON public.catalogo_documentos_sustento USING btree (activo) WHERE (activo = true);
-
-
---
--- Name: idx_emisores_ruc; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_emisores_ruc ON public.emisores USING btree (ruc);
 
 
 --

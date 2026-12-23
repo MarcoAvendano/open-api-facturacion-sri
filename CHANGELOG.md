@@ -13,6 +13,16 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
 - **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
 
+### Seguridad
+
+- **Aislamiento por RUC:** un emisor sin tenant ya no es accesible para usuarios que no son SUPERADMIN.
+- El RUC es único en todo el sistema (antes, único por tenant).
+
+### Cómo actualizar
+
+1. En una base existente ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/ruc-unico.sql`. Si hay RUC repetidos, los lista y no cambia nada.
+2. Asigne tenant a los emisores que no lo tengan (el script los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez.
+
 ---
 
 ## [1.1.0] — 2026-08-09 · Portal Web Angular + Mejoras de Backend
