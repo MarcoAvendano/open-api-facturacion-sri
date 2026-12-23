@@ -258,6 +258,19 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
   });
 
   describe('ambiente en la emisión', () => {
+    it.each(EMISIONES)(
+      '%s trata ambiente null como ausente',
+      async (url, metodo) => {
+        await conKey('post', url, '2')
+          .send({ emisor: { ruc: RUC }, ambiente: null })
+          .expect((res) => expect(res.status).toBeLessThan(300));
+        expect(sri[metodo]).toHaveBeenLastCalledWith({
+          emisor: { ruc: RUC },
+          ambiente: '2',
+        });
+      },
+    );
+
     it.each(EMISIONES)('%s toma el de la key', async (url, metodo) => {
       for (const ambiente of ['1', '2']) {
         await conKey('post', url, ambiente)

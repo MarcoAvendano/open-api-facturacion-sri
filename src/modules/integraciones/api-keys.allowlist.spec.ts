@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { ALLOW_API_KEY } from './decorators/allow-api-key.decorator';
 
-const MODULES = join(__dirname, '..');
+const MODULES = join(__dirname, '../..');
 
 /** Archivos con @Controller, descubiertos para no olvidar uno nuevo. */
 const archivos = readdirSync(MODULES, { recursive: true, encoding: 'utf8' })

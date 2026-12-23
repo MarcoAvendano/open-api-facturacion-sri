@@ -40,12 +40,7 @@ export class ApiKeysService {
     dto: CreateApiKeyDto,
     user: JwtPayload,
   ): Promise<ApiKeyCreadaResponseDto> {
-    const tenantId = this.requireTenant(user);
-    if (!(await this.repository.isActiveAdmin(user.sub, tenantId))) {
-      throw new ForbiddenException(
-        'Solo un ADMIN activo de un tenant activo puede crear API keys',
-      );
-    }
+    const tenantId = await this.requireActiveAdmin(user);
     const expiraAt = dto.expiraAt ? new Date(dto.expiraAt) : null;
     // `!(>)` y no `<=`: una fecha inválida también se rechaza
     if (expiraAt && !(expiraAt.getTime() > Date.now())) {
@@ -68,12 +63,13 @@ export class ApiKeysService {
   }
 
   async findAll(user: JwtPayload): Promise<ApiKeyResponseDto[]> {
-    const rows = await this.repository.findByTenant(this.requireTenant(user));
+    const tenantId = await this.requireActiveAdmin(user);
+    const rows = await this.repository.findByTenant(tenantId);
     return rows.map((row) => this.toResponse(row));
   }
 
   async revoke(id: string, user: JwtPayload): Promise<ApiKeyResponseDto> {
-    const tenantId = this.requireTenant(user);
+    const tenantId = await this.requireActiveAdmin(user);
     const row = await this.repository.revoke(id, tenantId);
     if (!row) {
       throw new NotFoundException(
@@ -113,11 +109,17 @@ export class ApiKeysService {
     };
   }
 
-  private requireTenant(user: JwtPayload): string {
-    if (!user.tenantId) {
-      throw new ForbiddenException('El usuario no pertenece a un tenant');
+  /** Devuelve el tenant del usuario, tras comprobar su rol en la base. */
+  private async requireActiveAdmin({
+    sub,
+    tenantId,
+  }: JwtPayload): Promise<string> {
+    if (!tenantId || !(await this.repository.isActiveAdmin(sub, tenantId))) {
+      throw new ForbiddenException(
+        'Solo un ADMIN activo de un tenant activo puede administrar API keys',
+      );
     }
-    return user.tenantId;
+    return tenantId;
   }
 
   private toResponse(row: ApiKeyPublica): ApiKeyResponseDto {

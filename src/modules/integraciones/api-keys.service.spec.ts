@@ -133,6 +133,18 @@ describe('ApiKeysService', () => {
     expect(repository.revoke).toHaveBeenCalledWith('key-1', 'tenant-1');
   });
 
+  it('lista y revoca exigen un ADMIN activo de un tenant activo', async () => {
+    repository.isActiveAdmin.mockResolvedValue(false);
+    await expect(service.findAll(admin)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.revoke('key-1', admin)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(repository.findByTenant).not.toHaveBeenCalled();
+    expect(repository.revoke).not.toHaveBeenCalled();
+  });
+
   it('revocar una key ajena, inexistente o ya revocada responde 404', async () => {
     repository.revoke.mockResolvedValue(undefined);
     await expect(service.revoke('key-9', admin)).rejects.toThrow(
