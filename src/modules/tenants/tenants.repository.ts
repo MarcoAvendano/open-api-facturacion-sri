@@ -9,6 +9,7 @@ import {
   ilike,
   sql,
 } from 'drizzle-orm';
+import { contains } from '../../common/utils/like.utils';
 import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -18,9 +19,6 @@ import {
   type TenantsSelect,
   type TenantsUpdate,
 } from '../../database/schema';
-
-/** `%`, `_` y `\` son comodines de LIKE: se escapan para buscarlos como texto. */
-const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
 
 export type TenantConEmisores = TenantsSelect & { emisores_count: number };
 
@@ -58,9 +56,7 @@ export class TenantsRepository {
       .where(
         and(
           filters.cursor ? gt(tenants.id, filters.cursor) : undefined,
-          filters.q
-            ? ilike(tenants.nombre, `%${escapeLike(filters.q)}%`)
-            : undefined,
+          filters.q ? ilike(tenants.nombre, contains(filters.q)) : undefined,
           filters.plan ? eq(tenants.plan, filters.plan) : undefined,
           filters.estado ? eq(tenants.estado, filters.estado) : undefined,
         ),

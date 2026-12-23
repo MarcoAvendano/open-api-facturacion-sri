@@ -137,6 +137,7 @@ psql -U postgres -d tu_db -f database/init.sql
 # Si la base ya existía, ejecuta con psql -v ON_ERROR_STOP=1 -f, en este orden:
 #   database/actualizaciones/ruc-unico.sql
 #   database/actualizaciones/api-keys.sql
+#   database/actualizaciones/invitaciones.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -324,6 +325,19 @@ POST /sri/factura/emitir
 | `GET` | `/catalogos/tipos-identificacion` | Tipos de identificación |
 | `GET` | `/catalogos/documentos-sustento` | Documentos sustento |
 | `GET` | `/catalogos/motivos-traslado` | Motivos traslado (Guía de Remisión) |
+
+### Usuarios e invitaciones *(solo SUPERADMIN, salvo las públicas)*
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/usuarios` | Listar usuarios *(paginado, filtrable)* |
+| `PATCH` | `/usuarios/:id` | Cambiar rol, tenant o estado |
+| `GET` | `/invitaciones` | Listar invitaciones pendientes y vencidas |
+| `POST` | `/invitaciones` | Invitar a un usuario *(el token se muestra una sola vez)* |
+| `POST` | `/invitaciones/:id/regenerar` | Generar otro enlace |
+| `DELETE` | `/invitaciones/:id` | Anular una invitación |
+| `POST` | `/invitaciones/consultar` | Ver una invitación con su token *(pública)* |
+| `POST` | `/invitaciones/aceptar` | Crear la cuenta con una contraseña propia *(pública)* |
 
 ### Integraciones (API keys)
 

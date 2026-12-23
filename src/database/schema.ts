@@ -894,3 +894,37 @@ export type CatalogoTarifasImpuestoInsert =
   typeof catalogo_tarifas_impuesto.$inferInsert;
 export type CatalogoTarifasImpuestoUpdate =
   UpdateOf<CatalogoTarifasImpuestoInsert>;
+
+export const invitaciones = pgTable(
+  'invitaciones',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    email: varchar({ length: 255 }).notNull(),
+    rol: user_role().$type<UserRole>().notNull(),
+    tenant_id: uuid(),
+    token_hash: varchar({ length: 64 }).notNull(),
+    creado_por: uuid(),
+    expira_at: timestamp({ withTimezone: true, mode: 'date' }).notNull(),
+    aceptada_at: timestamp({ withTimezone: true, mode: 'date' }),
+    anulada_at: timestamp({ withTimezone: true, mode: 'date' }),
+    created_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.creado_por],
+      foreignColumns: [usuarios.id],
+      name: 'invitaciones_creado_por_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'invitaciones_tenant_id_fkey',
+    }).onDelete('cascade'),
+    unique('invitaciones_token_hash_key').on(table.token_hash),
+  ],
+);
+export type InvitacionesSelect = typeof invitaciones.$inferSelect;
+export type InvitacionesInsert = typeof invitaciones.$inferInsert;
+export type InvitacionesUpdate = UpdateOf<InvitacionesInsert>;

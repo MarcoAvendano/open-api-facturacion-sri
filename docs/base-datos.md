@@ -154,6 +154,25 @@ API keys de cada tenant. La key completa no se guarda.
 
 ---
 
+### `invitaciones`
+
+Invitaciones de un solo uso para crear usuarios. El token completo no se guarda.
+
+| Columna       | Tipo         | Descripción                                          |
+| ------------- | ------------ | ---------------------------------------------------- |
+| `id`          | UUID         | Identificador único                                  |
+| `email`       | VARCHAR(255) | Persona invitada; una sola invitación pendiente      |
+| `rol`         | user_role    | Rol que tendrá la cuenta                             |
+| `tenant_id`   | UUID         | Tenant; nulo solo para `SUPERADMIN`. Se borra con él |
+| `token_hash`  | VARCHAR(64)  | SHA-256 del token, único                             |
+| `creado_por`  | UUID         | Usuario que la creó                                  |
+| `expira_at`   | TIMESTAMPTZ  | Vencimiento                                          |
+| `aceptada_at` | TIMESTAMPTZ  | Momento en que se creó la cuenta                     |
+| `anulada_at`  | TIMESTAMPTZ  | Momento de la anulación                              |
+| `created_at`  | TIMESTAMPTZ  | Creación                                             |
+
+---
+
 ## Diagrama ER
 
 ```mermaid
