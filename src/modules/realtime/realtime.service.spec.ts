@@ -136,6 +136,48 @@ describe('RealtimeService', () => {
     });
   });
 
+  describe('cambios de acceso', () => {
+    const connect = (sub: string, tenantId: string | null, rol: UserRole) => {
+      const closed = jest.fn();
+      service
+        .createConnection(`${sub}-${Math.random()}`, {
+          sub,
+          email: '',
+          rol,
+          tenantId,
+        })
+        .subscribe({ complete: closed });
+      return closed;
+    };
+
+    it('cierra solo los streams del tenant suspendido', () => {
+      const first = connect('u1', 't1', UserRole.ADMIN);
+      const second = connect('u2', 't1', UserRole.USER);
+      const other = connect('u3', 't2', UserRole.USER);
+      const superadmin = connect('u4', null, UserRole.SUPERADMIN);
+
+      service.handleAccesoCambiado({ tenantId: 't1' });
+
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+      expect(superadmin).not.toHaveBeenCalled();
+    });
+
+    it('cierra todos los streams de un usuario y ninguno más', () => {
+      const tabs = [
+        connect('u1', null, UserRole.SUPERADMIN),
+        connect('u1', null, UserRole.SUPERADMIN),
+      ];
+      const other = connect('u2', null, UserRole.SUPERADMIN);
+
+      service.handleAccesoCambiado({ usuarioId: 'u1' });
+
+      for (const tab of tabs) expect(tab).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+    });
+  });
+
   describe('event handlers', () => {
     it('should broadcast comprobante.autorizado event', () => {
       const payload = {

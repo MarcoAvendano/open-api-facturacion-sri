@@ -1,4 +1,6 @@
 import { createHash } from 'crypto';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ACCESO_CAMBIADO } from '../../src/common/events/acceso.events';
 import { InvitacionesRepository } from '../../src/modules/usuarios/invitaciones.repository';
 import { InvitacionesService } from '../../src/modules/usuarios/invitaciones.service';
 import { UsuariosRepository } from '../../src/modules/usuarios/usuarios.repository';
@@ -13,14 +15,17 @@ const { SUPERADMIN, ADMIN, USER } = UserRole;
 const as = (sub: string) => ({ sub }) as JwtPayload;
 
 describe('usuarios e invitaciones', () => {
+  const events = new EventEmitter2();
+  const accessChanged = jest.fn();
   let db: TestDatabase;
   let usuarios: UsuariosService;
   let invitaciones: InvitacionesService;
 
   beforeAll(async () => {
     db = await connectTestDatabase();
+    events.on(ACCESO_CAMBIADO, accessChanged);
     const repository = new UsuariosRepository(db);
-    usuarios = new UsuariosService(repository, db);
+    usuarios = new UsuariosService(repository, db, events);
     invitaciones = new InvitacionesService(
       new InvitacionesRepository(db),
       repository,
@@ -31,6 +36,7 @@ describe('usuarios e invitaciones', () => {
   afterAll(() => db.onModuleDestroy());
 
   beforeEach(async () => {
+    accessChanged.mockReset();
     await db.query('TRUNCATE tenants, usuarios, invitaciones CASCADE');
     await db.query(
       `INSERT INTO tenants (id, nombre, estado) VALUES
@@ -102,6 +108,7 @@ describe('usuarios e invitaciones', () => {
       expect(
         await usuarios.update(CARLA, { rol: ADMIN }, as(ANA)),
       ).toMatchObject({ rol: ADMIN, tenantId: ACTIVO });
+      expect(accessChanged.mock.calls).toEqual([[{ usuarioId: CARLA }]]);
       await usuarios.update(CARLA, { rol: SUPERADMIN }, as(ANA));
       expect(await find(CARLA)).toEqual({
         rol: SUPERADMIN,
@@ -136,6 +143,7 @@ describe('usuarios e invitaciones', () => {
       const before = await find(id);
       await expect(usuarios.update(id, dto, as(ANA))).rejects.toThrow(message);
       expect(await find(id)).toEqual(before);
+      expect(accessChanged).not.toHaveBeenCalled();
     });
 
     it('no permite desactivarse con el id propio en mayúsculas', async () => {
@@ -168,6 +176,7 @@ describe('usuarios e invitaciones', () => {
         const service = new UsuariosService(
           new UsuariosRepository(single),
           single,
+          events,
         );
         await service.update(BETO, { rol: USER, tenantId: ACTIVO }, as(ANA));
         expect(await find(BETO)).toMatchObject({ tenant_id: ACTIVO });

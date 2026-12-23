@@ -5,6 +5,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  ACCESO_CAMBIADO,
+  type AccesoCambiado,
+} from '../../common/events/acceso.events';
 import { DatabaseService, type OrmTx } from '../../database/database.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import {
@@ -22,6 +27,7 @@ export class UsuariosService {
   constructor(
     private readonly repository: UsuariosRepository,
     private readonly db: DatabaseService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async findAll(
@@ -86,6 +92,9 @@ export class UsuariosService {
       return this.repository.findById(id, tx);
     });
 
+    // Con el id de la base: el de la URL puede venir en mayúsculas
+    const cambio: AccesoCambiado = { usuarioId: updated!.id };
+    this.eventEmitter.emit(ACCESO_CAMBIADO, cambio);
     this.logger.log(`Usuario actualizado: ${id} (por ${actor.sub})`);
     return this.toResponse(updated!);
   }
