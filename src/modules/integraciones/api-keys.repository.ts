@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { contains } from '../../common/utils/like.utils';
+import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
   api_keys,
@@ -9,6 +11,8 @@ import {
   type ApiKeysSelect,
 } from '../../database/schema';
 import { UserRole } from '../auth/dto/auth.dto';
+import type { Ambiente } from '../sri/constants';
+import { EstadoApiKey } from './dto';
 
 /** Fila sin `key_hash`: el hash nunca sale del repository. */
 const columnasPublicas = {
@@ -21,6 +25,19 @@ const columnasPublicas = {
   revocada_at: api_keys.revocada_at,
   created_at: api_keys.created_at,
 };
+
+const estado = sql<EstadoApiKey>`CASE
+  WHEN ${api_keys.revocada_at} IS NOT NULL THEN ${EstadoApiKey.REVOCADA}
+  WHEN ${api_keys.expira_at} <= now() THEN ${EstadoApiKey.VENCIDA}
+  ELSE ${EstadoApiKey.VIGENTE} END`;
+
+const columnasConTenant = {
+  ...columnasPublicas,
+  estado,
+  tenant_id: api_keys.tenant_id,
+  tenant_nombre: tenants.nombre,
+};
+
 export type ApiKeyPublica = Pick<ApiKeysSelect, keyof typeof columnasPublicas>;
 export type ApiKeyVigente = Pick<
   ApiKeysSelect,
@@ -86,6 +103,59 @@ export class ApiKeysRepository {
     return rows[0];
   }
 
+  private selectConTenant() {
+    return this.db.orm
+      .select(columnasConTenant)
+      .from(api_keys)
+      .innerJoin(tenants, eq(tenants.id, api_keys.tenant_id));
+  }
+
+  /**
+   * Keys de todos los tenants, de la más nueva a la más vieja; `cursor` es el
+   * id de la última vista. Solo para SUPERADMIN.
+   */
+  async findMany(filters: {
+    limit: number;
+    cursor?: string;
+    q?: string;
+    tenantId?: string;
+    ambiente?: Ambiente;
+    estado?: EstadoApiKey;
+  }) {
+    const { cursor, q, tenantId, ambiente } = filters;
+    return this.selectConTenant()
+      .where(
+        and(
+          cursor
+            ? sql`(${api_keys.created_at}, ${api_keys.id}) < (SELECT k.created_at, k.id FROM api_keys k WHERE k.id = ${cursor})`
+            : undefined,
+          q
+            ? or(
+                ilike(api_keys.nombre, contains(q)),
+                ilike(tenants.nombre, contains(q)),
+              )
+            : undefined,
+          tenantId ? eq(api_keys.tenant_id, tenantId) : undefined,
+          ambiente ? eq(api_keys.ambiente, ambiente) : undefined,
+          filters.estado ? eq(estado, filters.estado) : undefined,
+        ),
+      )
+      .orderBy(desc(api_keys.created_at), desc(api_keys.id))
+      .limit(pgRowCount(filters.limit));
+  }
+
+  /** Como `revoke`, sin limitarse a un tenant. Solo para SUPERADMIN. */
+  async revokeAny(id: string) {
+    const revoked = await this.db.orm
+      .update(api_keys)
+      .set({ revocada_at: sql`now()` })
+      .where(and(eq(api_keys.id, id), isNull(api_keys.revocada_at)))
+      .returning({ id: api_keys.id });
+    if (revoked.length === 0) return undefined;
+    const rows = await this.selectConTenant().where(eq(api_keys.id, id));
+    return rows.at(0);
+  }
+
   /** Solo keys sin revocar ni vencer, de un tenant activo. */
   async findActiveByHash(keyHash: string): Promise<ApiKeyVigente | undefined> {
     const rows = await this.db.orm
@@ -124,3 +194,7 @@ export class ApiKeysRepository {
       );
   }
 }
+
+export type ApiKeyConTenant = Awaited<
+  ReturnType<ApiKeysRepository['findMany']>
+>[number];

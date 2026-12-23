@@ -346,6 +346,8 @@ POST /sri/factura/emitir
 | `GET` | `/integraciones/api-keys` | Listar las API keys del Tenant |
 | `POST` | `/integraciones/api-keys` | Crear una API key *(se muestra una sola vez)* |
 | `DELETE` | `/integraciones/api-keys/:id` | Revocar una API key |
+| `GET` | `/admin/api-keys` | Listar las API keys de todos los tenants *(solo SUPERADMIN)* |
+| `DELETE` | `/admin/api-keys/:id` | Revocar la API key de cualquier tenant *(solo SUPERADMIN)* |
 
 ### Webhooks
 

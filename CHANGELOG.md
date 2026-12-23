@@ -12,6 +12,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 - **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
 - **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
+- **API keys:** el `SUPERADMIN` lista y revoca las de cualquier tenant en `/admin/api-keys`. No puede crearlas ni ver la key.
+- El login y el registro no distinguen mayúsculas en el email.
 - **Usuarios:** el `SUPERADMIN` lista usuarios y cambia su rol, tenant o estado en `/usuarios`.
 - **Invitaciones:** en `/invitaciones` genera un enlace de un solo uso, válido por 72 horas, con el que cada persona define su contraseña. Las instalaciones existentes deben ejecutar `database/actualizaciones/invitaciones.sql` antes de desplegar.
 - **Tenants:** `GET /tenants?q=` busca por nombre, combinable con los demás filtros.
