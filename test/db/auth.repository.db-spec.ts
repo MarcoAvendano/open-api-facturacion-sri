@@ -72,6 +72,25 @@ describe('AuthRepository', () => {
     expect((await repository.findByEmail('doble@test.com'))?.id).toBe(lower.id);
   });
 
+  it.each(['İlker@test.com', 'ΟΔΟΣ@test.com', 'MUÑOZ@test.com'])(
+    'encuentra %s, con letras fuera del inglés',
+    async (email) => {
+      await createUser(email);
+      expect((await repository.findByEmail(email))?.email).toBe(email);
+      expect(await repository.emailExists(email)).toBe(true);
+    },
+  );
+
+  it('entre cuentas casi iguales elige siempre la más antigua', async () => {
+    const first = await createUser('Gemela@test.com');
+    await createUser('gemela@test.com');
+    // Reescribir la fila la mueve al final de la tabla
+    await repository.updateLastLogin(first.id);
+    expect((await repository.findByEmail('GEMELA@test.com'))?.id).toBe(
+      first.id,
+    );
+  });
+
   it('solo reconoce tenants activos', async () => {
     expect(await repository.activeTenantExists(activeTenant)).toBe(true);
     expect(await repository.activeTenantExists(inactiveTenant)).toBe(false);

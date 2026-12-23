@@ -12,6 +12,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../auth/dto/auth.dto';
 import { AdminApiKeysService } from './admin-api-keys.service';
@@ -46,7 +47,8 @@ export class AdminApiKeysController {
   @ApiResponse({ status: 404, description: 'No encontrada o ya revocada' })
   revoke(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') actorId: string,
   ): Promise<AdminApiKeyResponseDto> {
-    return this.adminApiKeysService.revoke(id);
+    return this.adminApiKeysService.revoke(id, actorId);
   }
 }

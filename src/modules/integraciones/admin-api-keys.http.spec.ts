@@ -12,7 +12,7 @@ const ID = '3f0c8e52-5b0a-4b7e-9d53-0c6f0f1f7a11';
 
 describe('AdminApiKeysController (HTTP)', () => {
   const service = { findAll: jest.fn(), revoke: jest.fn() };
-  const user = {} as JwtPayload;
+  const user = { sub: 'super-1' } as JwtPayload;
   let app: INestApplication;
   let http: ReturnType<typeof request>;
 
@@ -57,7 +57,7 @@ describe('AdminApiKeysController (HTTP)', () => {
       limit: 5,
     });
     await http.delete(`/admin/api-keys/${ID}`).expect(200);
-    expect(service.revoke).toHaveBeenCalledWith(ID);
+    expect(service.revoke).toHaveBeenCalledWith(ID, 'super-1');
     await http.post('/admin/api-keys').send({ nombre: 'x' }).expect(404);
   });
 

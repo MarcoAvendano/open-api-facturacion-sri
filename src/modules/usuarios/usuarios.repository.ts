@@ -3,6 +3,7 @@ import { and, asc, eq, gt, ilike, sql } from 'drizzle-orm';
 import { contains } from '../../common/utils/like.utils';
 import { pgRowCount } from '../../database/column-types';
 import { DatabaseService, type OrmTx } from '../../database/database.service';
+import { sameEmail } from '../../database/same-email';
 import { tenants, usuarios, type UsuariosUpdate } from '../../database/schema';
 import { UserRole } from '../auth/dto/auth.dto';
 
@@ -64,7 +65,7 @@ export class UsuariosRepository {
     const rows = await this.db.orm
       .select({ id: usuarios.id })
       .from(usuarios)
-      .where(eq(sql`lower(${usuarios.email})`, email.toLowerCase()))
+      .where(sameEmail(email))
       .limit(1);
     return rows.length > 0;
   }

@@ -26,14 +26,16 @@ export class AdminApiKeysService {
     };
   }
 
-  async revoke(id: string): Promise<AdminApiKeyResponseDto> {
+  async revoke(id: string, actorId: string): Promise<AdminApiKeyResponseDto> {
     const row = await this.repository.revokeAny(id);
     if (!row) {
       throw new NotFoundException(
         `API key con ID ${id} no encontrada o ya revocada`,
       );
     }
-    this.logger.log(`API key revocada por SUPERADMIN: ${id}`);
+    this.logger.log(
+      `API key revocada: ${id} (tenant ${row.tenant_id}, por SUPERADMIN ${actorId})`,
+    );
     return this.toResponse(row);
   }
 

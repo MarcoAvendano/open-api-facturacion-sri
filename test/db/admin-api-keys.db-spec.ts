@@ -93,15 +93,19 @@ describe('API keys para SUPERADMIN', () => {
 
   it('revoca la key de cualquier tenant una sola vez y deja las demás', async () => {
     expect(await repository.findActiveByHash(hash('a'))).toBeDefined();
-    expect(await service.revoke(uid(3))).toMatchObject({
+    expect(await service.revoke(uid(3), 'super-1')).toMatchObject({
       id: uid(3),
       estado: 'REVOCADA',
       tenantNombre: 'Acme',
       revocadaAt: expect.any(Date) as Date,
     });
     expect(await repository.findActiveByHash(hash('a'))).toBeUndefined();
-    await expect(service.revoke(uid(3))).rejects.toThrow('ya revocada');
-    await expect(service.revoke(uid(9))).rejects.toThrow('no encontrada');
+    await expect(service.revoke(uid(3), 'super-1')).rejects.toThrow(
+      'ya revocada',
+    );
+    await expect(service.revoke(uid(9), 'super-1')).rejects.toThrow(
+      'no encontrada',
+    );
     expect(await names({ estado: EstadoApiKey.VENCIDA })).toEqual(['Tienda']);
   });
 });

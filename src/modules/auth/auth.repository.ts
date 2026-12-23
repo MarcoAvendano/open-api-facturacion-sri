@@ -1,15 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
+import { sameEmail } from '../../database/same-email';
 import { tenants, usuarios, type UsuariosInsert } from '../../database/schema';
 
 type NewUser = Pick<
   UsuariosInsert,
   'email' | 'password_hash' | 'rol' | 'tenant_id'
 >;
-
-const sameEmail = (email: string) =>
-  eq(sql`lower(${usuarios.email})`, email.toLowerCase());
 
 /** Acceso a datos de autenticación. Sin reglas de negocio ni errores HTTP. */
 @Injectable()
@@ -30,8 +28,13 @@ export class AuthRepository {
       .from(usuarios)
       .leftJoin(tenants, eq(tenants.id, usuarios.tenant_id))
       .where(sameEmail(email))
-      // Cuentas anteriores pueden diferir solo en mayúsculas: gana la exacta
-      .orderBy(desc(eq(usuarios.email, email)))
+      // Cuentas anteriores pueden diferir solo en mayúsculas: gana la exacta y
+      // después la más antigua
+      .orderBy(
+        desc(eq(usuarios.email, email)),
+        asc(usuarios.created_at),
+        asc(usuarios.id),
+      )
       .limit(1);
     return user as typeof user | undefined;
   }
