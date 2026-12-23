@@ -77,6 +77,10 @@ describe('RealtimeService', () => {
         sub: 'user-1',
         tenantId: 'tenant-vigente',
       });
+      // Sin el segundo argumento: un refresh token no abre el stream.
+      expect(authService.validatePayload.mock.calls[0]).toEqual([
+        expect.objectContaining({ sub: 'user-1' }),
+      ]);
 
       const rejected = new UnauthorizedException(
         'El tenant está suspendido o inactivo',
