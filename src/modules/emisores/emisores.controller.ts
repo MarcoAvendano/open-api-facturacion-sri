@@ -27,6 +27,7 @@ import {
 } from './dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 
 @ApiTags('Emisores')
 @ApiBearerAuth('JWT')
@@ -37,6 +38,7 @@ export class EmisoresController {
   constructor(private readonly emisoresService: EmisoresService) {}
 
   @Get()
+  @AllowApiKey()
   @ApiOperation({ summary: 'Listar emisores con paginación keyset' })
   @ApiResponse({
     status: 200,
@@ -55,6 +57,7 @@ export class EmisoresController {
   }
 
   @Get(':id')
+  @AllowApiKey()
   @ApiOperation({ summary: 'Obtener un emisor por ID' })
   @ApiResponse({
     status: 200,
@@ -94,13 +97,25 @@ export class EmisoresController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Actualizar un emisor' })
+  @ApiOperation({
+    summary: 'Actualizar un emisor',
+    description:
+      'SUPERADMIN puede enviar tenantId para asignar un emisor sin tenant a un tenant activo. No permite cambiar ni quitar el tenant.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Emisor actualizado',
     type: EmisorResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Emisor no encontrado' })
+  @ApiResponse({
+    status: 400,
+    description: 'El emisor ya pertenece a otro tenant',
+  })
+  @ApiResponse({ status: 403, description: 'Sin acceso' })
+  @ApiResponse({
+    status: 404,
+    description: 'Emisor no encontrado, o tenant no encontrado o inactivo',
+  })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateEmisorDto,
@@ -108,6 +123,9 @@ export class EmisoresController {
   ): Promise<EmisorResponseDto> {
     // Verificar acceso al emisor antes de actualizar
     await this.emisoresService.findOneSecured(id, user);
+    if (dto.tenantId != null && user.rol !== UserRole.SUPERADMIN) {
+      throw new ForbiddenException('Solo SUPERADMIN puede asignar el tenant');
+    }
     return this.emisoresService.update(id, dto);
   }
 

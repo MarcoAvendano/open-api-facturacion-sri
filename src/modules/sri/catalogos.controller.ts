@@ -1,8 +1,10 @@
 import { Controller, Get, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { CatalogoValidatorService } from './services/catalogo-validator.service';
+import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 
 @ApiTags('Catálogos SRI')
+@AllowApiKey()
 @Controller('catalogos')
 export class CatalogosController {
   private readonly logger = new Logger(CatalogosController.name);

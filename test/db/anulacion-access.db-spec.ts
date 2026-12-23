@@ -455,7 +455,11 @@ describe('Acceso a la anulación de comprobantes', () => {
     },
   );
 
-  it('con un RUC compartido, la solicitud sigue al emisor del comprobante', async () => {
+  it('la solicitud sigue al emisor del comprobante, no al RUC de la clave', async () => {
+    // El RUC de la clave de B pasa a ser de un emisor de A
+    await db.query(
+      `UPDATE emisores SET ruc = '1790000000009' WHERE id = '${id(12)}'`,
+    );
     await db.query(
       `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
        VALUES ('${id(14)}', '${A}', '${RUC_B}', 'D', 'Quito')`,
@@ -807,11 +811,11 @@ describe('Acceso a la anulación de comprobantes', () => {
     ).toEqual([CLAVES.a]);
     expect(await sincronizar('root', { rucEmisor: RUC_B })).toEqual([CLAVES.b]);
 
-    // Otro tenant con el mismo RUC
+    // Comprobante de otro tenant cuya clave lleva el RUC de A
     const ajena = clave(RUC_A, 2);
     await db.query(
       `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
-       VALUES ('${id(14)}', '${B}', '${RUC_A}', 'D', 'Quito')`,
+       VALUES ('${id(14)}', '${B}', '1790000000009', 'D', 'Quito')`,
     );
     await db.query(
       `INSERT INTO comprobantes (emisor_id, punto_emision_id, tipo_comprobante, ambiente, secuencial, clave_acceso, fecha_emision, estado)

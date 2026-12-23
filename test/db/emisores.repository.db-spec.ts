@@ -145,14 +145,19 @@ describe('EmisoresRepository', () => {
     await expect(repository.findById('no-uuid')).rejects.toMatchObject({
       code: '22P02',
     });
-    await expect(
-      repository.create({
-        tenant_id: tenantA,
-        ruc: rucA,
-        razon_social: 'Otro',
-        direccion_matriz: 'Quito',
-      }),
-    ).rejects.toMatchObject({ code: '23505' });
+    for (const tenant_id of [tenantA, tenantB, null]) {
+      await expect(
+        repository.create({
+          tenant_id,
+          ruc: rucA,
+          razon_social: 'Otro',
+          direccion_matriz: 'Quito',
+        }),
+      ).rejects.toMatchObject({
+        code: '23505',
+        constraint: 'emisores_ruc_key',
+      });
+    }
   });
 
   it('crea un emisor y devuelve solo su id', async () => {
@@ -335,14 +340,8 @@ describe('EmisoresRepository', () => {
     );
   });
 
-  it('con el mismo RUC en dos tenants entrega y vincula solo la fila propia', async () => {
-    await db.query(`UPDATE emisores SET ruc = '${rucA}' WHERE id = '${id(2)}'`);
+  it('vincula por id solo el emisor indicado', async () => {
     const before = await filas();
-
-    expect((await repository.findByRucAndTenant(rucA, tenantA))!.id).toBe(
-      id(1),
-    );
-    expect(await repository.findByRucAndTenant(rucA, id(9))).toBeUndefined();
 
     await repository.linkCertificado(id(1), {
       certificado_nombre: 'firma.p12',
@@ -392,7 +391,7 @@ describe('EmisoresRepository', () => {
 
   it('al vincular devuelve los certificados reemplazados', async () => {
     await db.query(
-      `UPDATE emisores SET ruc = '${rucA}', certificado_nombre = 'viejo-' || id WHERE id IN ('${id(1)}', '${id(2)}')`,
+      `UPDATE emisores SET certificado_nombre = 'viejo-' || id WHERE id IN ('${id(1)}', '${id(2)}')`,
     );
     const certificado = {
       certificado_nombre: 'nuevo',
@@ -406,9 +405,9 @@ describe('EmisoresRepository', () => {
     expect(await repository.linkCertificado(id(1), certificado)).toEqual([
       `viejo-${id(1)}`,
     ]);
-    expect(
-      (await repository.linkCertificadoByRuc(rucA, certificado)).sort(),
-    ).toEqual(['nuevo', `viejo-${id(2)}`]);
+    expect(await repository.linkCertificadoByRuc(rucB, certificado)).toEqual([
+      `viejo-${id(2)}`,
+    ]);
   });
 
   it('vincular en simultáneo devuelve cada certificado reemplazado una sola vez', async () => {

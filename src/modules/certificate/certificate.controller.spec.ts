@@ -38,8 +38,10 @@ const RUC_A = '1000000000001';
 const RUC_B = '2000000000001';
 const RUC_SHARED_A = '1100000000001';
 const RUC_SHARED_B = '2200000000001';
-// El mismo RUC en dos tenants; la fila de B va primero.
-const RUC_DUP = '3000000000001';
+// Emisores sin certificado todavía
+const RUC_NUEVO_A = '3000000000001';
+const RUC_NUEVO_B = '4000000000001';
+const RUC_SIN_TENANT = '5000000000001';
 
 const user = (tenantId: string | null, rol = UserRole.ADMIN): JwtPayload => ({
   sub: 'u',
@@ -79,8 +81,9 @@ const seed = (): Row[] => [
     ruc: RUC_SHARED_A,
     certificado_nombre: 'shared.p12',
   },
-  { id: 'db', tenant_id: TENANT_B, ruc: RUC_DUP, certificado_nombre: null },
-  { id: 'da', tenant_id: TENANT_A, ruc: RUC_DUP, certificado_nombre: null },
+  { id: 'db', tenant_id: TENANT_B, ruc: RUC_NUEVO_B, certificado_nombre: null },
+  { id: 'da', tenant_id: TENANT_A, ruc: RUC_NUEVO_A, certificado_nombre: null },
+  { id: 'st', tenant_id: null, ruc: RUC_SIN_TENANT, certificado_nombre: null },
 ];
 
 /** Repositorio en memoria; el SQL real se prueba en `test/db`. */
@@ -113,14 +116,6 @@ class FakeRepository {
 
   findByRuc = jest.fn((ruc: string) =>
     Promise.resolve(this.publico(this.rows.find((r) => r.ruc === ruc))),
-  );
-
-  findByRucAndTenant = jest.fn((ruc: string, tenantId: string) =>
-    Promise.resolve(
-      this.publico(
-        this.rows.find((r) => r.ruc === ruc && r.tenant_id === tenantId),
-      ),
-    ),
   );
 
   findResumenByCertificado = jest.fn((nombre: string, alcance?: Alcance) =>
@@ -491,8 +486,8 @@ describe('CertificateController: propiedad de certificados', () => {
       );
 
     it('nunca sobrescribe: nombre único con el original como sufijo', async () => {
-      const first = await upload('a', ok(RUC_DUP)).expect(201);
-      const second = await upload('a', ok(RUC_DUP)).expect(201);
+      const first = await upload('a', ok(RUC_NUEVO_A)).expect(201);
+      const second = await upload('a', ok(RUC_NUEVO_A)).expect(201);
       const names = [bodyOf(first).data.fileName, bodyOf(second).data.fileName];
 
       names.forEach((n) => expect(n).toMatch(/^\d+_[0-9a-f]{32}_a\.p12$/));
@@ -518,12 +513,10 @@ describe('CertificateController: propiedad de certificados', () => {
       expect(repository.linked().sb).toBe('shared.p12');
     });
 
-    it('SUPERADMIN borra los archivos anteriores de todos los emisores del RUC', async () => {
-      await upload('a', ok(RUC_DUP)).expect(201);
-      await upload('b', ok(RUC_DUP)).expect(201);
-      expect(added()).toHaveLength(2);
+    it('SUPERADMIN borra el archivo anterior del emisor de un tenant', async () => {
+      await upload('a', ok(RUC_NUEVO_A)).expect(201);
 
-      const res = await upload('root', ok(RUC_DUP)).expect(201);
+      const res = await upload('root', ok(RUC_NUEVO_A)).expect(201);
       expect(added()).toEqual([bodyOf(res).data.fileName]);
       expectOriginalsIntact();
     });
@@ -552,9 +545,10 @@ describe('CertificateController: propiedad de certificados', () => {
     it.each([
       ['a', RUC_A, 'ea', TENANT_A],
       ['b', RUC_B, 'eb', TENANT_B],
-      ['a', RUC_DUP, 'da', TENANT_A],
-      ['b', RUC_DUP, 'db', TENANT_B],
+      ['a', RUC_NUEVO_A, 'da', TENANT_A],
+      ['b', RUC_NUEVO_B, 'db', TENANT_B],
       ['root', RUC_A, 'ea', TENANT_A],
+      ['root', RUC_SIN_TENANT, 'st', null],
     ])(
       'usuario %s con RUC %s vincula solo el emisor %s',
       async (who, ruc, id, tenantId) => {
@@ -570,16 +564,6 @@ describe('CertificateController: propiedad de certificados', () => {
         );
       },
     );
-
-    it('SUPERADMIN vincula todos los emisores del RUC', async () => {
-      const res = await upload('root', ok(RUC_DUP)).expect(201);
-      const fileName = bodyOf(res).data.fileName;
-
-      expect(repository.linked()).toMatchObject({
-        da: fileName,
-        db: fileName,
-      });
-    });
 
     const fails = async (
       who: string,
@@ -604,6 +588,8 @@ describe('CertificateController: propiedad de certificados', () => {
       ['con un RUC inexistente', 'a', ok('9999999999999'), 404],
       ['con RUC de otro tenant', 'b', ok(RUC_A), 403],
       ['de un usuario sin tenant', 'none', ok(RUC_A), 403],
+      ['de un emisor sin tenant', 'a', ok(RUC_SIN_TENANT), 403],
+      ['de un emisor y usuario sin tenant', 'none', ok(RUC_SIN_TENANT), 403],
       ['de SUPERADMIN con RUC inexistente', 'root', ok('9999999999999'), 404],
     ])('borra el archivo nuevo %s', async (_case, who, fields, status) => {
       await fails(who, fields, status);

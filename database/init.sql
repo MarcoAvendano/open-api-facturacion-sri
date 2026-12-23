@@ -51,6 +51,33 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: api_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.api_keys (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    nombre character varying(100) NOT NULL,
+    ambiente character varying(1) NOT NULL,
+    key_hash character varying(64) NOT NULL,
+    key_hint character varying(20) NOT NULL,
+    creado_por uuid,
+    expira_at timestamp with time zone,
+    ultimo_uso_at timestamp with time zone,
+    revocada_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT api_keys_ambiente_check CHECK (((ambiente)::text = ANY ((ARRAY['1'::character varying, '2'::character varying])::text[])))
+);
+
+
+--
+-- Name: TABLE api_keys; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.api_keys IS 'API keys privadas de cada tenant. Solo se guarda el SHA-256 de la key';
+
+
+--
 -- Name: auditoria; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1093,6 +1120,22 @@ INSERT INTO public.usuarios (id, email, password_hash, rol, tenant_id, activo, c
 
 
 --
+-- Name: api_keys api_keys_key_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT api_keys_key_hash_key UNIQUE (key_hash);
+
+
+--
+-- Name: api_keys api_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: auditoria auditoria_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1301,11 +1344,11 @@ ALTER TABLE ONLY public.emisores
 
 
 --
--- Name: emisores emisores_tenant_id_ruc_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: emisores emisores_ruc_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.emisores
-    ADD CONSTRAINT emisores_tenant_id_ruc_key UNIQUE (tenant_id, ruc);
+    ADD CONSTRAINT emisores_ruc_key UNIQUE (ruc);
 
 
 --
@@ -1442,6 +1485,13 @@ ALTER TABLE ONLY public.webhook_configs
 
 ALTER TABLE ONLY public.webhook_logs
     ADD CONSTRAINT webhook_logs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: idx_api_keys_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_api_keys_tenant_id ON public.api_keys USING btree (tenant_id);
 
 
 --
@@ -1582,13 +1632,6 @@ CREATE INDEX idx_detalles_comprobante ON public.comprobante_detalles USING btree
 --
 
 CREATE INDEX idx_docs_sustento_activo ON public.catalogo_documentos_sustento USING btree (activo) WHERE (activo = true);
-
-
---
--- Name: idx_emisores_ruc; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_emisores_ruc ON public.emisores USING btree (ruc);
 
 
 --
@@ -1757,6 +1800,22 @@ CREATE INDEX idx_webhook_logs_evento ON public.webhook_logs USING btree (evento)
 --
 
 CREATE INDEX idx_xmls_comprobante ON public.comprobante_xmls USING btree (comprobante_id);
+
+
+--
+-- Name: api_keys api_keys_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT api_keys_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: api_keys api_keys_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT api_keys_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
 
 --

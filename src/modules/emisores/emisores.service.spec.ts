@@ -96,9 +96,9 @@ describe('EmisoresService', () => {
             findActivosByTenant: jest.fn(),
             findById: jest.fn(),
             findByRuc: jest.fn(),
-            findByRucAndTenant: jest.fn(),
             create: jest.fn(),
             update: jest.fn(),
+            asignarTenant: jest.fn(),
             saveCertificado: jest.fn(),
             clearCertificado: jest.fn(),
           },
@@ -385,39 +385,6 @@ describe('EmisoresService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('no da acceso por RUC si la primera fila es de otro tenant', async () => {
-      repository.findByRuc.mockResolvedValueOnce(mockEmisorRow);
-      await expect(
-        service.validateRucAccess('1712345678001', otherTenantUser),
-      ).rejects.toThrow(ForbiddenException);
-      expect(repository.findByRucAndTenant).not.toHaveBeenCalled();
-    });
-
-    it('findCertificateHolder prefiere la fila propia aunque el RUC se repita', async () => {
-      repository.findByRucAndTenant.mockResolvedValueOnce({
-        ...mockEmisorRow,
-        id: 'emisor-uuid-2',
-        tenant_id: 'tenant-uuid-2',
-      });
-      const emisor = await service.findCertificateHolder(
-        '1712345678001',
-        otherTenantUser,
-      );
-      expect(emisor.id).toBe('emisor-uuid-2');
-      expect(repository.findByRucAndTenant).toHaveBeenCalledWith(
-        '1712345678001',
-        otherTenantUser.tenantId,
-      );
-    });
-
-    it('findCertificateHolder rechaza un RUC que solo tiene otro tenant', async () => {
-      repository.findByRucAndTenant.mockResolvedValueOnce(undefined);
-      repository.findByRuc.mockResolvedValueOnce(mockEmisorRow);
-      await expect(
-        service.findCertificateHolder('1712345678001', otherTenantUser),
-      ).rejects.toThrow(ForbiddenException);
-    });
-
     it('debe lanzar NotFoundException si el RUC no existe', async () => {
       repository.findByRuc.mockResolvedValueOnce(undefined);
 
@@ -426,6 +393,64 @@ describe('EmisoresService', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  // ─── matriz de acceso ──────────────────────────────────────────────────
+
+  describe.each(['validateEmisorAccess', 'validateRucAccess'] as const)(
+    'matriz de %s',
+    (metodo) => {
+      const usuario = (rol: UserRole, tenantId: string | null): JwtPayload => ({
+        sub: 'u',
+        email: 'u@test.com',
+        rol,
+        tenantId,
+      });
+      const sembrar = (row: unknown) => {
+        repository.findById.mockResolvedValueOnce(row);
+        repository.findByRuc.mockResolvedValueOnce(row);
+      };
+
+      it.each([
+        ['tenant-uuid-1', UserRole.ADMIN, 'tenant-uuid-1', true],
+        ['tenant-uuid-1', UserRole.USER, 'tenant-uuid-1', true],
+        ['tenant-uuid-1', UserRole.ADMIN, 'tenant-uuid-2', false],
+        ['tenant-uuid-1', UserRole.ADMIN, null, false],
+        [null, UserRole.ADMIN, 'tenant-uuid-1', false],
+        [null, UserRole.USER, 'tenant-uuid-1', false],
+        [null, UserRole.ADMIN, null, false],
+        [undefined, UserRole.ADMIN, undefined, false],
+        ['tenant-uuid-1', UserRole.SUPERADMIN, null, true],
+        [null, UserRole.SUPERADMIN, null, true],
+      ])(
+        'emisor de %s, %s del tenant %s: acceso %s',
+        async (delEmisor, rol, delUsuario, permitido) => {
+          sembrar({ ...mockEmisorRow, tenant_id: delEmisor });
+          const result = service[metodo](
+            'x',
+            usuario(rol, delUsuario as string | null),
+          );
+
+          if (permitido) {
+            await expect(result).resolves.toMatchObject({
+              id: 'emisor-uuid-1',
+            });
+          } else {
+            await expect(result).rejects.toMatchObject({
+              status: 403,
+              message: 'No tienes acceso a este emisor',
+            });
+          }
+        },
+      );
+
+      it('un emisor inexistente responde 404', async () => {
+        sembrar(undefined);
+        await expect(service[metodo]('x', tenantUser)).rejects.toThrow(
+          NotFoundException,
+        );
+      });
+    },
+  );
 
   // ─── findByRuc ──────────────────────────────────────────────────────────
 
@@ -500,6 +525,30 @@ describe('EmisoresService', () => {
       await expect(service.create(createDto)).rejects.toThrow(
         BadRequestException,
       );
+    });
+
+    it('responde el mismo 400 si el RUC se crea entre la comprobación y el insert', async () => {
+      repository.create.mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key'), {
+          code: '23505',
+          constraint: 'emisores_ruc_key',
+        }),
+      );
+
+      await expect(service.create(createDto)).rejects.toMatchObject({
+        status: 400,
+        message: 'Ya existe un emisor con RUC 1712345678001',
+      });
+    });
+
+    it.each([
+      { code: '23505', constraint: 'emisores_pkey' },
+      { code: '23503', constraint: 'emisores_ruc_key' },
+    ])('deja pasar sin cambios el error %o', async (datos) => {
+      const error = Object.assign(new Error('otro'), datos);
+      repository.create.mockRejectedValueOnce(error);
+
+      await expect(service.create(createDto)).rejects.toBe(error);
     });
 
     it('debe lanzar BadRequestException si no se especifica ambiente', async () => {

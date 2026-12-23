@@ -66,6 +66,7 @@ async function bootstrap() {
 
 ### 🔐 Autenticación
 Todos los endpoints requieren un token JWT.  
+Los sistemas externos pueden usar una API key en \`X-API-Key\` en las rutas de facturación.  
 1. Ejecuta \`POST /auth/login\` con tus credenciales.  
 2. Copia el \`accessToken\` de la respuesta.  
 3. Haz clic en el botón **Authorize 🔒** y pégalo.
@@ -83,6 +84,16 @@ Todos los endpoints requieren un token JWT.
           description: 'Token JWT obtenido en POST /auth/login',
         },
         'JWT',
+      )
+      .addApiKey(
+        {
+          type: 'apiKey',
+          name: 'X-API-Key',
+          in: 'header',
+          description:
+            'API key privada creada en POST /integraciones/api-keys. No se combina con JWT.',
+        },
+        'API-Key',
       )
       .addTag('Auth - Autenticación', 'Login, registro y gestión de usuarios')
       .addTag('Status', 'Estado del servidor y health checks')
@@ -105,6 +116,10 @@ Todos los endpoints requieren un token JWT.
       )
       .addTag('Certificates', 'Gestión de certificados digitales P12')
       .addTag('Webhooks', 'Configuración de notificaciones por eventos')
+      .addTag(
+        'Integraciones - API Keys',
+        'API keys privadas para conectar sistemas externos sin JWT',
+      )
       .addTag('Generate PDF', 'Generación de PDFs con Carbone.io')
       .addTag('Documents', 'Generación de documentos multi-formato')
       .addTag('Templates', 'Gestión de plantillas de documentos')

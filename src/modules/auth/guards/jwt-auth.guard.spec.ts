@@ -65,4 +65,15 @@ describe('JwtAuthGuard', () => {
       expect.anything(),
     ]);
   });
+
+  it('debe dejar pasar al usuario ya autenticado con una API key', () => {
+    const user = { apiKey: { id: 'key-1', ambiente: '1' } };
+    const context = {
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => ({}),
+      getClass: () => ({}),
+    } as unknown as ExecutionContext;
+
+    expect(guard.canActivate(context)).toBe(true);
+  });
 });

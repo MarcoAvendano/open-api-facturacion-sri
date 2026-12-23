@@ -64,6 +64,7 @@ import {
   type MotivosNotaDebitoSelect,
   type PuntosEmisionSelect,
 } from '../../../database/schema';
+import type { Ambiente } from '../constants';
 /** Columnas de las tablas unidas: `null` si el LEFT JOIN no encuentra fila. */
 type Unida<T> = { [K in keyof T]: T[K] | null };
 
@@ -676,6 +677,7 @@ export class SriRepositoryService {
     page?: number;
     limit: number;
     cursor?: string;
+    ambiente?: Ambiente;
   }): Promise<{ data: ComprobanteListado[]; total: number }> {
     const where = and(
       filters.emisorIds?.length
@@ -683,6 +685,9 @@ export class SriRepositoryService {
         : filters.rucEmisor
           ? eq(emisores.ruc, filters.rucEmisor)
           : undefined,
+      filters.ambiente
+        ? eq(comprobantes.ambiente, filters.ambiente)
+        : undefined,
       filters.identificacionComprador
         ? eq(
             comprobantes.receptor_identificacion,

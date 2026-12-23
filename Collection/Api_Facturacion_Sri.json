@@ -465,7 +465,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Actualiza emisor. Valida acceso por tenant."
+            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo."
           },
           "response": []
         },
@@ -2347,6 +2347,120 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "19.- Integraciones (API Keys)",
+      "item": [
+        {
+          "name": "POST /integraciones/api-keys — Crear API Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.apiKey) pm.collectionVariables.set('apiKey', res.apiKey);",
+                  "if (res.id) pm.collectionVariables.set('apiKeyId', res.id);",
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"ERP\",\n  \"ambiente\": \"1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{url}}/integraciones/api-keys",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "integraciones",
+                "api-keys"
+              ]
+            },
+            "description": "Requiere rol ADMIN con tenant. La key completa llega solo en esta respuesta y se guarda en apiKey."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /integraciones/api-keys — Listar API Keys",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/integraciones/api-keys",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "integraciones",
+                "api-keys"
+              ]
+            },
+            "description": "Lista las keys del tenant, sin su secreto."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /sri/comprobantes — Usar la API Key",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{url}}/sri/comprobantes",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "sri",
+                "comprobantes"
+              ]
+            },
+            "description": "Ejemplo de consumo con X-API-Key, sin JWT."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /integraciones/api-keys/:id — Revocar API Key",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/integraciones/api-keys/{{apiKeyId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "integraciones",
+                "api-keys",
+                "{{apiKeyId}}"
+              ]
+            },
+            "description": "Revoca la key con efecto inmediato."
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "auth": {
@@ -2402,6 +2516,14 @@
     },
     {
       "key": "cert_password",
+      "value": ""
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "apiKeyId",
       "value": ""
     }
   ]

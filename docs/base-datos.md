@@ -13,13 +13,18 @@ Almacena información de los contribuyentes emisores.
 | Columna                  | Tipo        | Descripción                 |
 | ------------------------ | ----------- | --------------------------- |
 | `id`                     | UUID        | Identificador único         |
-| `ruc`                    | VARCHAR(13) | RUC del emisor              |
+| `ruc`                    | VARCHAR(13) | RUC del emisor (único)      |
+| `tenant_id`              | UUID        | Tenant dueño del emisor     |
 | `razon_social`           | VARCHAR     | Razón social                |
 | `nombre_comercial`       | VARCHAR     | Nombre comercial            |
 | `direccion_matriz`       | TEXT        | Dirección matriz            |
 | `obligado_contabilidad`  | BOOLEAN     | Obligado a contabilidad     |
 | `contribuyente_especial` | VARCHAR     | Nro. contribuyente especial |
 | `activo`                 | BOOLEAN     | Estado activo               |
+
+Un RUC pertenece a un solo emisor, y un emisor a un solo tenant. Un emisor sin
+tenant solo es accesible para SUPERADMIN, que puede asignarlo una vez con
+`PUT /emisores/:id` (`tenantId`).
 
 ---
 
@@ -126,6 +131,26 @@ Detalle de productos en guía de remisión.
 | `codigo_interno`  | VARCHAR | Código producto         |
 | `descripcion`     | TEXT    | Descripción             |
 | `cantidad`        | DECIMAL | Cantidad                |
+
+---
+
+### `api_keys`
+
+API keys de cada tenant. La key completa no se guarda.
+
+| Columna         | Tipo         | Descripción                            |
+| --------------- | ------------ | -------------------------------------- |
+| `id`            | UUID         | Identificador único                    |
+| `tenant_id`     | UUID         | Tenant dueño; se borra con él          |
+| `nombre`        | VARCHAR(100) | Nombre para reconocerla                |
+| `ambiente`      | VARCHAR(1)   | `1` pruebas, `2` producción            |
+| `key_hash`      | VARCHAR(64)  | SHA-256 de la key, único               |
+| `key_hint`      | VARCHAR(20)  | Prefijo y últimos 4 caracteres         |
+| `creado_por`    | UUID         | Usuario que la creó                    |
+| `expira_at`     | TIMESTAMPTZ  | Vencimiento opcional                   |
+| `ultimo_uso_at` | TIMESTAMPTZ  | Último uso, con precisión de un minuto |
+| `revocada_at`   | TIMESTAMPTZ  | Momento de la revocación               |
+| `created_at`    | TIMESTAMPTZ  | Creación                               |
 
 ---
 

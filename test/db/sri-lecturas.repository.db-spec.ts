@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Cache } from 'cache-manager';
 import { SriRepositoryService } from '../../src/modules/sri/services/sri-repository.service';
+import { Ambiente } from '../../src/modules/sri/constants';
 import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
@@ -214,6 +215,26 @@ describe('SriRepositoryService: lecturas', () => {
         await claves({ fechaDesde: '2026-03-01', fechaHasta: '2026-03-01' }),
       ).toHaveLength(2);
       expect(await claves({ fechaDesde: '2026-03-02' })).toEqual([]);
+    });
+
+    it('filtra por ambiente las filas y el total', async () => {
+      await insertar(1);
+      await insertar(2);
+      await insertar(3);
+      await db.query(
+        `UPDATE comprobantes SET ambiente = '2' WHERE id = '${id(102)}'`,
+      );
+      const listar = async (ambiente?: Ambiente) => {
+        const result = await repository.findComprobantes({
+          ambiente,
+          limit: 10,
+        });
+        return [result.total, result.data.map((row) => row.id)];
+      };
+
+      expect(await listar(Ambiente.PRODUCCION)).toEqual([1, [id(102)]]);
+      expect(await listar(Ambiente.PRUEBAS)).toEqual([2, [id(103), id(101)]]);
+      expect((await listar())[0]).toBe(3);
     });
 
     it('pide una fila de más y rechaza un límite negativo', async () => {
