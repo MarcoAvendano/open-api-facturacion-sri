@@ -1,8 +1,14 @@
-import { ArgumentsHost, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  ConflictException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { AllExceptionsFilter } from './http-exception.filter';
 
 describe('AllExceptionsFilter', () => {
   let lastStack: string | undefined;
+  let lastBody: unknown;
 
   const logged = (
     url: string,
@@ -18,6 +24,7 @@ describe('AllExceptionsFilter', () => {
     } as unknown as ArgumentsHost);
     const [message, stack] = log.mock.calls[0] as [string, string?];
     lastStack = stack;
+    lastBody = (response.json.mock.calls[0] as unknown[])[0];
     log.mockRestore();
     return message;
   };
@@ -47,6 +54,28 @@ describe('AllExceptionsFilter', () => {
     );
     expect(lastStack).toContain('token=***');
     expect(lastStack).not.toContain('a.b.c');
+  });
+
+  it.each([
+    ['pg', { code: '23505', severity: 'ERROR' }],
+    ['red', { code: 'ECONNREFUSED' }],
+  ])(
+    'registra pero no devuelve el detalle de un error de %s',
+    (_kind, props) => {
+      const error = Object.assign(new Error('detalle 10.0.0.5:5432'), props);
+      expect(logged('/x', error)).toContain('detalle 10.0.0.5:5432');
+      expect(lastBody).toEqual({
+        success: false,
+        error: 'Error interno del servidor',
+      });
+    },
+  );
+
+  it('devuelve los mensajes escritos por la aplicación', () => {
+    logged('/x', new Error('Certificado inválido'));
+    expect(lastBody).toEqual({ success: false, error: 'Certificado inválido' });
+    logged('/x', new ConflictException('ya existe'));
+    expect(lastBody).toEqual({ success: false, error: 'ya existe' });
   });
 
   it('registra el resto de la URL sin cambios', () => {

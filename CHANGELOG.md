@@ -16,6 +16,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Seguridad
 
+- Los errores 500 de la base de datos o del sistema ya no devuelven su mensaje interno; queda solo en el log.
 - **Suspensión de tenants:** los usuarios de un tenant `SUSPENDIDO` o `INACTIVO` ya no pueden iniciar sesión, renovarla, usar la API ni abrir `/realtime/events`. Antes solo se bloqueaban sus API keys.
 - El rol y el tenant de cada petición salen de la base y no del token: un cambio de rol se aplica de inmediato.
 - `/realtime/events` rechaza también usuarios inactivos y refresh tokens.
