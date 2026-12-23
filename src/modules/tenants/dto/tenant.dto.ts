@@ -7,6 +7,7 @@ import {
   Min,
   Max,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type, Transform } from 'class-transformer';
@@ -25,6 +26,18 @@ export enum TenantEstado {
 }
 
 export class QueryTenantsDto {
+  @ApiPropertyOptional({
+    description: 'Texto a buscar en el nombre, sin distinguir mayúsculas',
+    maxLength: 100,
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || undefined : value,
+  )
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
   @ApiPropertyOptional({
     description: 'Plan del tenant para filtrar',
     enum: TenantPlan,

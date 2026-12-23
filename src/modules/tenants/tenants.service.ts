@@ -32,6 +32,7 @@ export class TenantsService {
 
     // Una fila de más indica si hay otra página
     const result = await this.repository.findMany({
+      q: query.q,
       cursor: query.cursor,
       plan: query.plan,
       estado: query.estado,

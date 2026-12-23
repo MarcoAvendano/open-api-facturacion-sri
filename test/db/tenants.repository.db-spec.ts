@@ -53,6 +53,33 @@ describe('TenantsRepository', () => {
     ).toEqual(['Dos']);
   });
 
+  it('busca por parte del nombre y combina la búsqueda con los filtros', async () => {
+    const names = async (
+      filters: Omit<Parameters<typeof repository.findMany>[0], 'limit'>,
+    ) =>
+      (await repository.findMany({ limit: 10, ...filters })).map(
+        (row) => row.nombre,
+      );
+
+    expect(await names({ q: 'S' })).toEqual(['Dos', 'Tres']);
+    expect(await names({ q: 's', estado: 'ACTIVO' })).toEqual(['Dos']);
+    expect(await names({ q: 's', cursor: id(2) })).toEqual(['Tres']);
+    expect(await names({ q: 'nadie' })).toEqual([]);
+  });
+
+  it('busca los comodines de LIKE como texto', async () => {
+    await db.query(
+      `INSERT INTO tenants (id, nombre) VALUES
+        ('${id(4)}', '100% Natural'), ('${id(5)}', 'a_b'), ('${id(6)}', 'c\\d')`,
+    );
+    const find = async (q: string) =>
+      (await repository.findMany({ limit: 10, q })).map((row) => row.nombre);
+
+    expect(await find('%')).toEqual(['100% Natural']);
+    expect(await find('_')).toEqual(['a_b']);
+    expect(await find('\\')).toEqual(['c\\d']);
+  });
+
   it('rechaza un límite negativo en lugar de devolver todo', async () => {
     await expect(repository.findMany({ limit: -1 })).rejects.toMatchObject({
       code: '2201W',
