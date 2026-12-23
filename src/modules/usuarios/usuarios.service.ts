@@ -60,7 +60,8 @@ export class UsuariosService {
 
       const rol = dto.rol ?? current.rol;
       const activo = dto.activo ?? current.activo;
-      if (id === actor.sub && (rol !== current.rol || !activo)) {
+      // El id de la base y no el de la URL, que puede venir en mayúsculas
+      if (current.id === actor.sub && (rol !== current.rol || !activo)) {
         throw new BadRequestException(
           'No puede cambiar su propio rol ni desactivar su cuenta',
         );

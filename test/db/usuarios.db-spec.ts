@@ -137,6 +137,18 @@ describe('usuarios e invitaciones', () => {
       expect(await find(id)).toEqual(before);
     });
 
+    it('no permite desactivarse con el id propio en mayúsculas', async () => {
+      const dora = 'abcdefab-0000-4000-8000-00000000000a';
+      await db.query(
+        `INSERT INTO usuarios (id, email, password_hash, rol) VALUES
+          ('${dora}', 'dora@test.com', 'h', 'SUPERADMIN')`,
+      );
+      await expect(
+        usuarios.update(dora.toUpperCase(), { activo: false }, as(dora)),
+      ).rejects.toThrow('desactivar su cuenta');
+      expect(await find(dora)).toMatchObject({ activo: true });
+    });
+
     it('permite desactivar a un usuario de un tenant suspendido', async () => {
       await db.query('UPDATE usuarios SET tenant_id = $1 WHERE id = $2', [
         SUSPENDIDO,
