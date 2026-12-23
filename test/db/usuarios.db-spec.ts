@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { InvitacionesRepository } from '../../src/modules/usuarios/invitaciones.repository';
 import { InvitacionesService } from '../../src/modules/usuarios/invitaciones.service';
 import { UsuariosRepository } from '../../src/modules/usuarios/usuarios.repository';
@@ -158,6 +159,23 @@ describe('usuarios e invitaciones', () => {
       expect(await find(CARLA)).toMatchObject({ activo: false });
     });
 
+    it('no necesita más conexiones que la de su transacción', async () => {
+      const single = await connectTestDatabase({
+        DB_POOL_MAX: 1,
+        DB_CONNECTION_TIMEOUT: 1000,
+      });
+      try {
+        const service = new UsuariosService(
+          new UsuariosRepository(single),
+          single,
+        );
+        await service.update(BETO, { rol: USER, tenantId: ACTIVO }, as(ANA));
+        expect(await find(BETO)).toMatchObject({ tenant_id: ACTIVO });
+      } finally {
+        await single.onModuleDestroy();
+      }
+    });
+
     it('si dos superadmins se desactivan a la vez, queda uno', async () => {
       const results = await Promise.allSettled([
         usuarios.update(BETO, { activo: false }, as(ANA)),
@@ -253,6 +271,38 @@ describe('usuarios e invitaciones', () => {
       await db.query(`UPDATE tenants SET estado = 'SUSPENDIDO'`);
       await expect(invitaciones.inspect(token)).rejects.toThrow(INVALID);
       await expect(accept(token)).rejects.toThrow(INVALID);
+    });
+
+    it('no crea la cuenta si el tenant se suspende durante la aceptación', async () => {
+      const { token } = await invite();
+      class SuspendsFirst extends InvitacionesRepository {
+        async accept(tokenHash: string, passwordHash: string) {
+          await db.query(`UPDATE tenants SET estado = 'SUSPENDIDO'`);
+          return super.accept(tokenHash, passwordHash);
+        }
+      }
+      const service = new InvitacionesService(
+        new SuspendsFirst(db),
+        new UsuariosRepository(db),
+        usuarios,
+      );
+      await expect(
+        service.accept({ token, password: 'Segura123' }),
+      ).rejects.toThrow(INVALID);
+      expect(await count()).toBe(0);
+      expect(await invitaciones.findPending()).toHaveLength(1);
+    });
+
+    it('si no se puede crear el usuario, la invitación sigue pendiente', async () => {
+      const { token } = await invite();
+      await db.query(
+        `INSERT INTO usuarios (email, password_hash) VALUES ('nueva@test.com', 'h')`,
+      );
+      const hash = createHash('sha256').update(token).digest('hex');
+      await expect(
+        new InvitacionesRepository(db).accept(hash, 'h'),
+      ).rejects.toMatchObject({ code: '23505' });
+      expect(await invitaciones.findPending()).toHaveLength(1);
     });
 
     it('rechaza un email registrado o ya invitado, sin distinguir mayúsculas', async () => {

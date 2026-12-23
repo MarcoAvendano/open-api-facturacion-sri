@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsByteLength,
   IsEmail,
   IsEnum,
   IsOptional,
@@ -41,11 +42,11 @@ export class TokenInvitacionDto {
 }
 
 export class AceptarInvitacionDto extends TokenInvitacionDto {
-  @ApiProperty({ minLength: 8, maxLength: 72 })
+  @ApiProperty({ minLength: 8, description: 'Hasta 72 bytes en UTF-8' })
   @IsString()
   @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' })
   // bcrypt ignora lo que pasa de 72 bytes
-  @MaxLength(72, { message: 'La contraseña admite hasta 72 caracteres' })
+  @IsByteLength(0, 72, { message: 'La contraseña es demasiado larga' })
   password: string;
 }
 

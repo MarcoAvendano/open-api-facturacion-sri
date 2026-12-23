@@ -69,8 +69,11 @@ export class UsuariosRepository {
     return rows.length > 0;
   }
 
-  async activeTenantExists(tenantId: string): Promise<boolean> {
-    const rows = await this.db.orm
+  async activeTenantExists(
+    tenantId: string,
+    orm: OrmTx = this.db.orm,
+  ): Promise<boolean> {
+    const rows = await orm
       .select({ id: tenants.id })
       .from(tenants)
       .where(and(eq(tenants.id, tenantId), eq(tenants.estado, 'ACTIVO')))

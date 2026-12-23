@@ -103,6 +103,14 @@ describe('Usuarios e invitaciones (HTTP)', () => {
     await http.patch(`/usuarios/${ID}`).send({ activo: 'false' }).expect(400);
   });
 
+  it.each([{ tenantId: null }, { rol: null }, { activo: null }])(
+    'rechaza %j en lugar de ignorarlo',
+    async (body) => {
+      await http.patch(`/usuarios/${ID}`).send(body).expect(400);
+      expect(usuarios.update).not.toHaveBeenCalled();
+    },
+  );
+
   it('invita con el email normalizado y administra el enlace', async () => {
     await http
       .post('/invitaciones')
@@ -132,6 +140,8 @@ describe('Usuarios e invitaciones (HTTP)', () => {
     await http.post('/invitaciones/consultar').send({ token: 'x' }).expect(400);
     await send({ token: TOKEN, password: '1234567' }).expect(400);
     await send({ token: TOKEN, password: 'a'.repeat(73) }).expect(400);
+    // 40 caracteres, 80 bytes
+    await send({ token: TOKEN, password: 'ñ'.repeat(40) }).expect(400);
     await send({ token: TOKEN, password: '12345678', rol: 'ADMIN' }).expect(
       400,
     );

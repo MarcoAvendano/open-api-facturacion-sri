@@ -10,8 +10,12 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { UserRole } from '../../auth/dto/auth.dto';
+
+/** Como `IsOptional`, pero un `null` se rechaza en lugar de ignorarse. */
+const IfPresent = () => ValidateIf((_, value) => value !== undefined);
 
 export class QueryUsuariosDto {
   @ApiPropertyOptional({
@@ -63,7 +67,7 @@ export class QueryUsuariosDto {
 
 export class UpdateUsuarioDto {
   @ApiPropertyOptional({ enum: UserRole })
-  @IsOptional()
+  @IfPresent()
   @IsEnum(UserRole)
   rol?: UserRole;
 
@@ -71,12 +75,12 @@ export class UpdateUsuarioDto {
     description:
       'Tenant activo del usuario. Obligatorio para ADMIN y USER si no tiene uno',
   })
-  @IsOptional()
+  @IfPresent()
   @IsUUID()
   tenantId?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @IfPresent()
   @IsBoolean()
   activo?: boolean;
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, isNull, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import {
   invitaciones,
@@ -104,7 +104,26 @@ export class InvitacionesRepository {
       const [invitacion] = await tx
         .update(invitaciones)
         .set({ aceptada_at: sql`now()` })
-        .where(this.vigente(tokenHash))
+        .where(
+          and(
+            this.vigente(tokenHash),
+            or(
+              isNull(invitaciones.tenant_id),
+              // Pudo suspenderse mientras se calculaba el hash
+              exists(
+                tx
+                  .select({ id: tenants.id })
+                  .from(tenants)
+                  .where(
+                    and(
+                      eq(tenants.id, invitaciones.tenant_id),
+                      eq(tenants.estado, 'ACTIVO'),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
         .returning({
           email: invitaciones.email,
           rol: invitaciones.rol,

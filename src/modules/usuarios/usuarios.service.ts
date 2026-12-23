@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
+import { DatabaseService, type OrmTx } from '../../database/database.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import {
   PaginatedUsuariosResponseDto,
@@ -72,7 +72,10 @@ export class UsuariosService {
         const requested =
           dto.tenantId ??
           (rol === UserRole.SUPERADMIN ? null : current.tenant_id);
-        tenantId = await this.resolveTenant(rol, requested, current.tenant_id);
+        tenantId = await this.resolveTenant(rol, requested, {
+          current: current.tenant_id,
+          tx,
+        });
       }
 
       await this.repository.update(
@@ -89,12 +92,13 @@ export class UsuariosService {
 
   /**
    * Un SUPERADMIN no pertenece a ningún tenant; los demás roles necesitan uno
-   * activo. `current` es el que ya tenía: conservarlo siempre se permite.
+   * activo. `current` es el que ya tenía: conservarlo siempre se permite. Con
+   * `tx`, consulta por la conexión de la transacción y no ocupa otra.
    */
   async resolveTenant(
     rol: UserRole,
     tenantId: string | null | undefined,
-    current?: string | null,
+    { current, tx }: { current?: string | null; tx?: OrmTx } = {},
   ): Promise<string | null> {
     if (rol === UserRole.SUPERADMIN) {
       if (tenantId) {
@@ -107,7 +111,7 @@ export class UsuariosService {
     }
     if (
       tenantId !== current &&
-      !(await this.repository.activeTenantExists(tenantId))
+      !(await this.repository.activeTenantExists(tenantId, tx))
     ) {
       throw new NotFoundException(
         `Tenant con ID ${tenantId} no encontrado o inactivo`,
