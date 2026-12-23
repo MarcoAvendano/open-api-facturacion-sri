@@ -1,10 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNotNull, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { EmisionCacheService } from '../../common/cache/emision-cache.service';
 import { pgInput, pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
   emisores,
+  tenants,
   type EmisoresInsert,
   type EmisoresSelect,
   type EmisoresUpdate,
@@ -133,17 +145,6 @@ export class EmisoresRepository {
     return rows[0];
   }
 
-  /** La fila del tenant, cuando el RUC se repite en varios. */
-  async findByRucAndTenant(
-    ruc: string,
-    tenantId: string,
-  ): Promise<EmisorPublico | undefined> {
-    const rows = await this.selectPublico().where(
-      and(eq(emisores.ruc, ruc), eq(emisores.tenant_id, tenantId)),
-    );
-    return rows[0];
-  }
-
   async create(data: EmisoresInsert): Promise<Pick<EmisoresSelect, 'id'>> {
     const [emisor] = await this.db.orm
       .insert(emisores)
@@ -153,12 +154,45 @@ export class EmisoresRepository {
   }
 
   async update(id: string, changes: EmisoresUpdate): Promise<void> {
+    await this.actualizar(eq(emisores.id, id), changes);
+  }
+
+  /**
+   * Asigna el tenant y aplica los cambios en una sola sentencia condicional.
+   * No escribe nada si el emisor es de otro tenant o el tenant no está activo.
+   */
+  async asignarTenant(
+    id: string,
+    tenantId: string,
+    changes: EmisoresUpdate,
+  ): Promise<boolean> {
+    const activo = this.db.orm
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), eq(tenants.estado, 'ACTIVO')));
+
+    const filas = await this.actualizar(
+      and(
+        eq(emisores.id, id),
+        or(isNull(emisores.tenant_id), eq(emisores.tenant_id, tenantId)),
+        exists(activo),
+      )!,
+      { ...changes, tenant_id: tenantId },
+    );
+    return filas > 0;
+  }
+
+  private async actualizar(
+    filtro: SQL,
+    changes: EmisoresUpdate,
+  ): Promise<number> {
     const rows = await this.db.orm
       .update(emisores)
       .set({ ...changes, updated_at: sql`now()` })
-      .where(eq(emisores.id, id))
+      .where(filtro)
       .returning({ ruc: emisores.ruc });
     await this.olvidarEnCache(rows);
+    return rows.length;
   }
 
   /** Guarda el P12 subido por emisor; anula la contraseña en texto plano. */

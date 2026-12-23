@@ -672,7 +672,7 @@ export class SriController {
         body.rucEmisor,
         user,
       );
-      // Por id: el RUC puede repetirse en otro tenant
+      // Por id del emisor ya validado, no por el RUC del cuerpo
       return this.sriService.sincronizarConSri({
         ...body,
         emisorIds: [emisor.id],

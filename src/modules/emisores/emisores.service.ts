@@ -19,6 +19,8 @@ import * as forge from 'node-forge';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 
+const EMISOR_DE_OTRO_TENANT = 'El emisor ya pertenece a otro tenant';
+
 @Injectable()
 export class EmisoresService {
   private readonly logger = new Logger(EmisoresService.name);
@@ -157,31 +159,14 @@ export class EmisoresService {
     user: JwtPayload,
   ): Promise<EmisorResponseDto> {
     const emisor = await this.findOne(emisorId);
-
-    if (user.rol === UserRole.SUPERADMIN) {
-      return emisor;
-    }
-
-    if (
-      !user.tenantId ||
-      (emisor.tenantId && emisor.tenantId !== user.tenantId)
-    ) {
-      this.logger.warn(
-        `IDOR blocked: user ${user.sub} (tenant ${user.tenantId}) tried to access emisor ${emisorId} (tenant ${emisor.tenantId})`,
-      );
-      throw new ForbiddenException('No tienes acceso a este emisor');
-    }
-
+    this.assertMismoTenant(emisor, user, `emisor ${emisorId}`);
     return emisor;
   }
 
   /**
-   * Valida que un RUC pertenece a un emisor del tenant del usuario.
+   * Valida que el emisor de un RUC pertenece al tenant del usuario.
    * SUPERADMIN tiene acceso a todos. Lanza ForbiddenException si no tiene acceso.
    * Retorna el emisor validado.
-   *
-   * Comprueba la primera fila del RUC, la misma que usan después `sri` y la
-   * firma, que buscan solo por RUC: aceptar otra daría acceso a datos ajenos.
    */
   async validateRucAccess(
     ruc: string,
@@ -193,41 +178,24 @@ export class EmisoresService {
       throw new NotFoundException(`Emisor con RUC ${ruc} no encontrado`);
     }
 
-    if (user.rol === UserRole.SUPERADMIN) {
-      return emisor;
-    }
-
-    if (
-      !user.tenantId ||
-      (emisor.tenantId && emisor.tenantId !== user.tenantId)
-    ) {
-      this.logger.warn(
-        `IDOR blocked: user ${user.sub} (tenant ${user.tenantId}) tried to access RUC ${ruc} (tenant ${emisor.tenantId})`,
-      );
-      throw new ForbiddenException('No tienes acceso a este emisor');
-    }
-
+    this.assertMismoTenant(emisor, user, `RUC ${ruc}`);
     return emisor;
   }
 
-  /**
-   * Emisor al que el usuario puede vincular un certificado. Si el RUC está en
-   * varios tenants, el propio. No autoriza operaciones que busquen por RUC.
-   */
-  async findCertificateHolder(
-    ruc: string,
+  /** Un emisor sin tenant es solo de SUPERADMIN. */
+  private assertMismoTenant(
+    emisor: EmisorResponseDto,
     user: JwtPayload,
-  ): Promise<EmisorResponseDto> {
-    if (user.rol !== UserRole.SUPERADMIN && user.tenantId) {
-      const propio = await this.repository.findByRucAndTenant(
-        ruc,
-        user.tenantId,
+    recurso: string,
+  ): void {
+    if (user.rol === UserRole.SUPERADMIN) return;
+
+    if (!user.tenantId || emisor.tenantId !== user.tenantId) {
+      this.logger.warn(
+        `IDOR blocked: user ${user.sub} (tenant ${user.tenantId}) tried to access ${recurso} (tenant ${emisor.tenantId})`,
       );
-      if (propio) {
-        return this.mapToResponse(propio);
-      }
+      throw new ForbiddenException('No tienes acceso a este emisor');
     }
-    return this.validateRucAccess(ruc, user);
   }
 
   async findByRuc(ruc: string): Promise<EmisorResponseDto | null> {
@@ -264,7 +232,7 @@ export class EmisoresService {
       );
     }
 
-    const created = await this.repository.create({
+    const nuevo = {
       ruc: dto.ruc,
       razon_social: dto.razonSocial,
       nombre_comercial: dto.nombreComercial || null,
@@ -276,7 +244,18 @@ export class EmisoresService {
       ambiente: this.toAmbienteCodigo(dto.ambiente),
       estado: EmisorEstado.ACTIVO,
       tenant_id: dto.tenantId || null,
-    });
+    };
+    const created = await this.repository
+      .create(nuevo)
+      .catch((error: { code?: string; constraint?: string }) => {
+        // Otra petición creó el RUC después de la comprobación
+        if (error.code === '23505' && error.constraint === 'emisores_ruc_key') {
+          throw new BadRequestException(
+            `Ya existe un emisor con RUC ${dto.ruc}`,
+          );
+        }
+        throw error;
+      });
 
     this.logger.log(`Emisor creado: ${dto.ruc} - ${dto.razonSocial}`);
     return this.findOne(created.id);
@@ -284,7 +263,14 @@ export class EmisoresService {
 
   async update(id: string, dto: UpdateEmisorDto): Promise<EmisorResponseDto> {
     // Verificar que existe
-    await this.findOne(id);
+    const emisor = await this.findOne(id);
+
+    // Solo se asigna a un emisor sin tenant; null o ausente no desasigna
+    const tenantId = dto.tenantId?.toLowerCase();
+    if (tenantId && emisor.tenantId && emisor.tenantId !== tenantId) {
+      throw new BadRequestException(EMISOR_DE_OTRO_TENANT);
+    }
+    const asignar = emisor.tenantId ? undefined : tenantId;
 
     const changes: EmisoresUpdate = {
       razon_social: dto.razonSocial,
@@ -305,14 +291,33 @@ export class EmisoresService {
           : this.toEstadoNormalizado(dto.estado),
     };
 
-    if (Object.values(changes).every((value) => value === undefined)) {
+    if (asignar) {
+      await this.asignarTenant(id, asignar, changes);
+    } else if (Object.values(changes).every((value) => value === undefined)) {
       return this.findOne(id);
+    } else {
+      await this.repository.update(id, changes);
     }
-
-    await this.repository.update(id, changes);
 
     this.logger.log(`Emisor actualizado: ${id}`);
     return this.findOne(id);
+  }
+
+  private async asignarTenant(
+    id: string,
+    tenantId: string,
+    changes: EmisoresUpdate,
+  ): Promise<void> {
+    if (await this.repository.asignarTenant(id, tenantId, changes)) return;
+
+    // No se escribió nada: se averigua por qué
+    const actual = await this.findOne(id);
+    if (actual.tenantId && actual.tenantId !== tenantId) {
+      throw new BadRequestException(EMISOR_DE_OTRO_TENANT);
+    }
+    throw new NotFoundException(
+      `Tenant con ID ${tenantId} no encontrado o inactivo`,
+    );
   }
 
   async delete(id: string): Promise<EmisorResponseDto> {

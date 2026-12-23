@@ -133,6 +133,7 @@ cp .env.example .env.development
 
 # 4. Inicializar la base de datos
 psql -U postgres -d tu_db -f database/init.sql
+# Si la base ya existía: psql -v ON_ERROR_STOP=1 -U postgres -d tu_db -f database/actualizaciones/ruc-unico.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev

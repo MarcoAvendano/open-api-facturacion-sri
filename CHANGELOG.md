@@ -6,6 +6,20 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ---
 
+## [Sin publicar]
+
+### Seguridad
+
+- **Aislamiento por RUC:** un emisor sin tenant ya no es accesible para usuarios que no son SUPERADMIN.
+- El RUC es único en todo el sistema (antes, único por tenant).
+
+### Cómo actualizar
+
+1. En una base existente ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/ruc-unico.sql`. Si hay RUC repetidos, los lista y no cambia nada.
+2. Asigne tenant a los emisores que no lo tengan (el script los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez.
+
+---
+
 ## [1.1.0] — 2026-08-09 · Portal Web Angular + Mejoras de Backend
 
 > **Propósito:** Evolución del proyecto hacia una plataforma completa con portal web SPA para gestión visual de todos los módulos, mejoras de estabilidad y experiencia de usuario.
