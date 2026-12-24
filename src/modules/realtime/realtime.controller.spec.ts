@@ -1,64 +1,86 @@
 import { Test } from '@nestjs/testing';
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  INestApplication,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { of } from 'rxjs';
 import { RealtimeController } from './realtime.controller';
 import { RealtimeService } from './realtime.service';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { UserRole } from '../auth/dto/auth.dto';
 
-describe('RealtimeController', () => {
-  let controller: RealtimeController;
-  let realtimeService: {
-    validateToken: jest.Mock;
-    createConnection: jest.Mock;
+describe('GET /realtime/events', () => {
+  const realtimeService = {
+    validateToken: jest.fn(),
+    createConnection: jest.fn(),
   };
+  let app: INestApplication;
+  let url: string;
 
-  beforeEach(async () => {
-    realtimeService = {
-      validateToken: jest.fn(),
-      createConnection: jest.fn(() => ({ subscribe: jest.fn() })),
-    };
-
+  beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [RealtimeController],
-      providers: [
-        { provide: RealtimeService, useValue: realtimeService },
-        { provide: JwtService, useValue: { verify: jest.fn() } },
-        { provide: ConfigService, useValue: { get: jest.fn(() => 'secret') } },
-      ],
+      providers: [{ provide: RealtimeService, useValue: realtimeService }],
     }).compile();
-
-    controller = module.get(RealtimeController);
+    app = module.createNestApplication();
+    // La app real tiene interceptores globales, que abren el stream antes de
+    // ejecutar el handler.
+    app.useGlobalInterceptors({
+      intercept: (_context: ExecutionContext, next: CallHandler) =>
+        next.handle(),
+    });
+    await app.listen(0, '127.0.0.1');
+    url = `${await app.getUrl()}/realtime/events`;
   });
 
-  describe('events', () => {
-    it('should throw UnauthorizedException when no token provided', () => {
-      expect(() => controller.events('')).toThrow(UnauthorizedException);
-    });
+  beforeEach(() => jest.resetAllMocks());
+  afterAll(() => app.close());
 
-    it('should throw UnauthorizedException when token is invalid', () => {
-      realtimeService.validateToken.mockReturnValue(null);
-      expect(() => controller.events('invalid-token')).toThrow(
-        UnauthorizedException,
-      );
-    });
+  it.each(['', '?token=', '?token=a&token=b'])(
+    'responde 401 sin un token (%j)',
+    async (query) => {
+      expect((await fetch(url + query)).status).toBe(401);
+      expect(realtimeService.validateToken).not.toHaveBeenCalled();
+      expect(realtimeService.createConnection).not.toHaveBeenCalled();
+    },
+  );
 
-    it('should create connection when token is valid', () => {
-      const payload = {
-        sub: 'user-1',
-        email: 'test@test.com',
-        rol: UserRole.ADMIN,
-        tenantId: 't-1',
-      };
-      realtimeService.validateToken.mockReturnValue(payload);
-      realtimeService.createConnection.mockReturnValue({
-        subscribe: jest.fn(),
-      });
+  it('responde 401 con un token inválido', async () => {
+    realtimeService.validateToken.mockResolvedValue(null);
+    expect((await fetch(`${url}?token=t`)).status).toBe(401);
+    expect(realtimeService.createConnection).not.toHaveBeenCalled();
+  });
 
-      const result = controller.events('valid-token');
-      expect(result).toBeDefined();
-      expect(realtimeService.validateToken).toHaveBeenCalledWith('valid-token');
-      expect(realtimeService.createConnection).toHaveBeenCalled();
-    });
+  it('responde 401 si el usuario perdió el acceso', async () => {
+    realtimeService.validateToken.mockRejectedValue(
+      new UnauthorizedException('El tenant está suspendido o inactivo'),
+    );
+    expect((await fetch(`${url}?token=t`)).status).toBe(401);
+    expect(realtimeService.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('abre el stream con los datos vigentes del usuario', async () => {
+    const payload = {
+      sub: 'user-1',
+      email: 'test@test.com',
+      rol: UserRole.ADMIN,
+      tenantId: 't-1',
+    };
+    realtimeService.validateToken.mockResolvedValue(payload);
+    realtimeService.createConnection.mockReturnValue(
+      of({ event: 'x', data: { ok: true } }),
+    );
+
+    const response = await fetch(`${url}?token=t`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(await response.text()).toContain('{"ok":true}');
+    expect(realtimeService.validateToken).toHaveBeenCalledWith('t');
+    expect(realtimeService.createConnection).toHaveBeenCalledWith(
+      expect.any(String),
+      payload,
+    );
   });
 });

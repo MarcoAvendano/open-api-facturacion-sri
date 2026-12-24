@@ -38,6 +38,8 @@ Requiere JWT de un `ADMIN` con tenant activo. Una key no puede administrar keys.
 | `ambiente` | Sí          | `1` pruebas (`sk_test_…`) o `2` producción (`sk_live_…`)       |
 | `expiraAt` | No          | Vencimiento ISO 8601, futuro. Sin él, vale hasta que se revoca |
 
+Un `SUPERADMIN` puede listar y revocar las keys de cualquier tenant en `/admin/api-keys`, pero no crearlas ni ver su valor.
+
 **Para rotar una key sin cortes:** crea otra, cámbiala en tu sistema y revoca la anterior.
 
 ## Qué puede hacer una key

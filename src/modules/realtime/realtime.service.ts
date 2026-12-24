@@ -3,7 +3,12 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { Subject, Observable } from 'rxjs';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { AuthService } from '../auth/auth.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import {
+  ACCESO_CAMBIADO,
+  type AccesoCambiado,
+} from '../../common/events/acceso.events';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 
 export interface RealtimeEvent {
@@ -13,6 +18,7 @@ export interface RealtimeEvent {
 
 interface ClientConnection {
   id: string;
+  usuarioId: string;
   tenantId: string | null;
   rol: UserRole;
   subject: Subject<RealtimeEvent>;
@@ -30,18 +36,25 @@ export class RealtimeService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly eventOwner: EventOwnerService,
+    private readonly authService: AuthService,
   ) {
     this.jwtSecret = this.configService.get<string>('jwt.secret')!;
   }
 
-  validateToken(token: string): JwtPayload | null {
+  /**
+   * La ruta es pública (el token llega en la URL), así que aplica aquí las
+   * reglas de acceso que en el resto de la API aplica JwtStrategy.
+   */
+  async validateToken(token: string): Promise<JwtPayload | null> {
+    let payload: JwtPayload;
     try {
-      return this.jwtService.verify<JwtPayload>(token, {
+      payload = this.jwtService.verify<JwtPayload>(token, {
         secret: this.jwtSecret,
       });
     } catch {
       return null;
     }
+    return this.authService.validatePayload(payload);
   }
 
   createConnection(
@@ -51,6 +64,7 @@ export class RealtimeService {
     const subject = new Subject<RealtimeEvent>();
     const connection: ClientConnection = {
       id: clientId,
+      usuarioId: payload.sub,
       tenantId: payload.tenantId,
       rol: payload.rol,
       subject,
@@ -121,6 +135,21 @@ export class RealtimeService {
       });
     this.pending.set(clave, settled);
     return delivery;
+  }
+
+  /**
+   * Cierra los streams afectados. El cliente se reconecta solo y vuelve a pasar
+   * por el control de acceso, con sus datos vigentes.
+   */
+  @OnEvent(ACCESO_CAMBIADO)
+  handleAccesoCambiado(cambio: AccesoCambiado): void {
+    for (const conn of [...this.connections.values()]) {
+      const affected =
+        'usuarioId' in cambio
+          ? conn.usuarioId === cambio.usuarioId
+          : conn.tenantId === cambio.tenantId;
+      if (affected) this.removeConnection(conn.id);
+    }
   }
 
   @OnEvent('comprobante.autorizado')

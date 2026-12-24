@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
+import { sameEmail } from '../../database/same-email';
 import { tenants, usuarios, type UsuariosInsert } from '../../database/schema';
 
 type NewUser = Pick<
@@ -22,9 +23,18 @@ export class AuthRepository {
         rol: usuarios.rol,
         tenant_id: usuarios.tenant_id,
         activo: usuarios.activo,
+        tenant_estado: tenants.estado,
       })
       .from(usuarios)
-      .where(eq(usuarios.email, email))
+      .leftJoin(tenants, eq(tenants.id, usuarios.tenant_id))
+      .where(sameEmail(email))
+      // Cuentas anteriores pueden diferir solo en mayúsculas: gana la exacta y
+      // después la más antigua
+      .orderBy(
+        desc(eq(usuarios.email, email)),
+        asc(usuarios.created_at),
+        asc(usuarios.id),
+      )
       .limit(1);
     return user as typeof user | undefined;
   }
@@ -33,7 +43,7 @@ export class AuthRepository {
     const rows = await this.db.orm
       .select({ id: usuarios.id })
       .from(usuarios)
-      .where(eq(usuarios.email, email))
+      .where(sameEmail(email))
       .limit(1);
     return rows.length > 0;
   }
@@ -86,10 +96,19 @@ export class AuthRepository {
     return user as typeof user | undefined;
   }
 
+  /** Datos vigentes que deciden el acceso de un usuario ya autenticado. */
   async findStatus(userId: string) {
     const [user] = await this.db.orm
-      .select({ id: usuarios.id, activo: usuarios.activo })
+      .select({
+        id: usuarios.id,
+        email: usuarios.email,
+        rol: usuarios.rol,
+        tenant_id: usuarios.tenant_id,
+        activo: usuarios.activo,
+        tenant_estado: tenants.estado,
+      })
       .from(usuarios)
+      .leftJoin(tenants, eq(tenants.id, usuarios.tenant_id))
       .where(eq(usuarios.id, userId))
       .limit(1);
     return user as typeof user | undefined;

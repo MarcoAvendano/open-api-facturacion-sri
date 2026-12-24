@@ -1,8 +1,10 @@
 import { Test } from '@nestjs/testing';
+import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { RealtimeService } from './realtime.service';
 import { UserRole } from '../auth/dto/auth.dto';
+import { AuthService } from '../auth/auth.service';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 
 describe('RealtimeService', () => {
@@ -10,6 +12,7 @@ describe('RealtimeService', () => {
   let jwtService: { verify: jest.Mock };
   let configService: { get: jest.Mock };
   let resolver: { resolve: jest.Mock };
+  let authService: { validatePayload: jest.Mock };
 
   beforeEach(async () => {
     jwtService = {
@@ -34,12 +37,17 @@ describe('RealtimeService', () => {
 
     resolver = { resolve: jest.fn().mockResolvedValue(undefined) };
 
+    authService = {
+      validatePayload: jest.fn((payload: object) => Promise.resolve(payload)),
+    };
+
     const module = await Test.createTestingModule({
       providers: [
         RealtimeService,
         { provide: JwtService, useValue: jwtService },
         { provide: ConfigService, useValue: configService },
         { provide: EventOwnerService, useValue: resolver },
+        { provide: AuthService, useValue: authService },
       ],
     }).compile();
 
@@ -47,16 +55,38 @@ describe('RealtimeService', () => {
   });
 
   describe('validateToken', () => {
-    it('should return payload for valid token', () => {
-      const result = service.validateToken('valid-token');
+    it('should return payload for valid token', async () => {
+      const result = await service.validateToken('valid-token');
       expect(result).toBeDefined();
       expect(result!.sub).toBe('user-1');
       expect(result!.tenantId).toBe('tenant-1');
     });
 
-    it('should return null for invalid token', () => {
-      const result = service.validateToken('invalid-token');
+    it('should return null for invalid token', async () => {
+      const result = await service.validateToken('invalid-token');
       expect(result).toBeNull();
+      expect(authService.validatePayload).not.toHaveBeenCalled();
+    });
+
+    it('aplica las mismas reglas de acceso que el resto de la API', async () => {
+      authService.validatePayload.mockResolvedValueOnce({
+        sub: 'user-1',
+        tenantId: 'tenant-vigente',
+      });
+      expect(await service.validateToken('valid-token')).toEqual({
+        sub: 'user-1',
+        tenantId: 'tenant-vigente',
+      });
+      // Sin el segundo argumento: un refresh token no abre el stream.
+      expect(authService.validatePayload.mock.calls[0]).toEqual([
+        expect.objectContaining({ sub: 'user-1' }),
+      ]);
+
+      const rejected = new UnauthorizedException(
+        'El tenant está suspendido o inactivo',
+      );
+      authService.validatePayload.mockRejectedValueOnce(rejected);
+      await expect(service.validateToken('valid-token')).rejects.toBe(rejected);
     });
   });
 
@@ -103,6 +133,48 @@ describe('RealtimeService', () => {
 
     it('should not throw when removing non-existent connection', () => {
       expect(() => service.removeConnection('non-existent')).not.toThrow();
+    });
+  });
+
+  describe('cambios de acceso', () => {
+    const connect = (sub: string, tenantId: string | null, rol: UserRole) => {
+      const closed = jest.fn();
+      service
+        .createConnection(`${sub}-${Math.random()}`, {
+          sub,
+          email: '',
+          rol,
+          tenantId,
+        })
+        .subscribe({ complete: closed });
+      return closed;
+    };
+
+    it('cierra solo los streams del tenant suspendido', () => {
+      const first = connect('u1', 't1', UserRole.ADMIN);
+      const second = connect('u2', 't1', UserRole.USER);
+      const other = connect('u3', 't2', UserRole.USER);
+      const superadmin = connect('u4', null, UserRole.SUPERADMIN);
+
+      service.handleAccesoCambiado({ tenantId: 't1' });
+
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+      expect(superadmin).not.toHaveBeenCalled();
+    });
+
+    it('cierra todos los streams de un usuario y ninguno más', () => {
+      const tabs = [
+        connect('u1', null, UserRole.SUPERADMIN),
+        connect('u1', null, UserRole.SUPERADMIN),
+      ];
+      const other = connect('u2', null, UserRole.SUPERADMIN);
+
+      service.handleAccesoCambiado({ usuarioId: 'u1' });
+
+      for (const tab of tabs) expect(tab).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
     });
   });
 

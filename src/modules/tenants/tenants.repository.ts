@@ -1,5 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, getTableColumns, gt, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableColumns,
+  gt,
+  ilike,
+  sql,
+} from 'drizzle-orm';
+import { contains } from '../../common/utils/like.utils';
 import { pgRowCount } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -31,9 +41,13 @@ export class TenantsRepository {
       .from(tenants);
   }
 
-  /** Página ordenada por id; `cursor` es el último id de la página anterior. */
+  /**
+   * Página ordenada por id; `cursor` es el último id de la página anterior.
+   * `q` busca por parte del nombre, sin distinguir mayúsculas.
+   */
   async findMany(filters: {
     limit: number;
+    q?: string;
     cursor?: string;
     plan?: string;
     estado?: string;
@@ -42,6 +56,7 @@ export class TenantsRepository {
       .where(
         and(
           filters.cursor ? gt(tenants.id, filters.cursor) : undefined,
+          filters.q ? ilike(tenants.nombre, contains(filters.q)) : undefined,
           filters.plan ? eq(tenants.plan, filters.plan) : undefined,
           filters.estado ? eq(tenants.estado, filters.estado) : undefined,
         ),

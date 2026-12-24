@@ -7,6 +7,11 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  ACCESO_CAMBIADO,
+  type AccesoCambiado,
+} from '../../common/events/acceso.events';
 import type { TenantsSelect, TenantsUpdate } from '../../database/schema';
 import { TenantsRepository } from './tenants.repository';
 import {
@@ -25,6 +30,7 @@ export class TenantsService {
   constructor(
     private readonly repository: TenantsRepository,
     private readonly configService: ConfigService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async findAll(query: QueryTenantsDto): Promise<PaginatedTenantsResponseDto> {
@@ -32,6 +38,7 @@ export class TenantsService {
 
     // Una fila de más indica si hay otra página
     const result = await this.repository.findMany({
+      q: query.q,
       cursor: query.cursor,
       plan: query.plan,
       estado: query.estado,
@@ -79,7 +86,7 @@ export class TenantsService {
   }
 
   async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
-    await this.findOne(id);
+    const tenant = await this.findOne(id);
 
     const changes: TenantsUpdate = {
       nombre: dto.nombre,
@@ -92,6 +99,9 @@ export class TenantsService {
     }
 
     await this.repository.update(id, changes);
+    if (dto.estado && dto.estado !== TenantEstado.ACTIVO) {
+      this.notifyAccessLost(tenant.id);
+    }
 
     this.logger.log(`Tenant actualizado: ${id}`);
     return this.findOne(id);
@@ -128,9 +138,16 @@ export class TenantsService {
     }
 
     await this.repository.update(id, { estado: TenantEstado.INACTIVO });
+    this.notifyAccessLost(tenant.id);
 
     this.logger.log(`Tenant inactivado: ${id}`);
     return this.findOne(id);
+  }
+
+  /** Con el id de la base: el de la URL puede venir en mayúsculas. */
+  private notifyAccessLost(tenantId: string): void {
+    const cambio: AccesoCambiado = { tenantId };
+    this.eventEmitter.emit(ACCESO_CAMBIADO, cambio);
   }
 
   private mapToResponse(

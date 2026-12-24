@@ -45,6 +45,7 @@ describe('AuthRepository', () => {
       ...created,
       password_hash: 'hash',
       activo: true,
+      tenant_estado: 'ACTIVO',
     });
   });
 
@@ -59,6 +60,35 @@ describe('AuthRepository', () => {
     await createUser('existe@test.com');
     expect(await repository.emailExists('existe@test.com')).toBe(true);
     expect(await repository.emailExists('no-existe@test.com')).toBe(false);
+  });
+
+  it('no distingue mayúsculas en el email y prefiere la coincidencia exacta', async () => {
+    const lower = await createUser('doble@test.com');
+    expect((await repository.findByEmail('Doble@Test.com'))?.id).toBe(lower.id);
+    expect(await repository.emailExists('DOBLE@test.com')).toBe(true);
+
+    const upper = await createUser('Doble@Test.com');
+    expect((await repository.findByEmail('Doble@Test.com'))?.id).toBe(upper.id);
+    expect((await repository.findByEmail('doble@test.com'))?.id).toBe(lower.id);
+  });
+
+  it.each(['İlker@test.com', 'ΟΔΟΣ@test.com', 'MUÑOZ@test.com'])(
+    'encuentra %s, con letras fuera del inglés',
+    async (email) => {
+      await createUser(email);
+      expect((await repository.findByEmail(email))?.email).toBe(email);
+      expect(await repository.emailExists(email)).toBe(true);
+    },
+  );
+
+  it('entre cuentas casi iguales elige siempre la más antigua', async () => {
+    const first = await createUser('Gemela@test.com');
+    await createUser('gemela@test.com');
+    // Reescribir la fila la mueve al final de la tabla
+    await repository.updateLastLogin(first.id);
+    expect((await repository.findByEmail('GEMELA@test.com'))?.id).toBe(
+      first.id,
+    );
   });
 
   it('solo reconoce tenants activos', async () => {
@@ -109,14 +139,22 @@ describe('AuthRepository', () => {
     ]);
   });
 
-  it('obtiene el estado de un usuario', async () => {
-    const user = await createUser('estado@test.com');
+  it('obtiene los datos vigentes de un usuario y el estado de su tenant', async () => {
+    const withTenant = await createUser('estado1@test.com', inactiveTenant);
+    const withoutTenant = await createUser('estado2@test.com');
     await db.query('UPDATE usuarios SET activo = false WHERE id = $1', [
-      user.id,
+      withoutTenant.id,
     ]);
-    expect(await repository.findStatus(user.id)).toEqual({
-      id: user.id,
+
+    expect(await repository.findStatus(withTenant.id)).toEqual({
+      ...withTenant,
+      activo: true,
+      tenant_estado: 'INACTIVO',
+    });
+    expect(await repository.findStatus(withoutTenant.id)).toEqual({
+      ...withoutTenant,
       activo: false,
+      tenant_estado: null,
     });
   });
 

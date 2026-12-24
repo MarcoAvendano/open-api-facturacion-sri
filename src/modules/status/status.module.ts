@@ -18,5 +18,6 @@ import { SriHealthIndicator } from './sri.health';
     RedisHealthIndicator,
     SriHealthIndicator,
   ],
+  exports: [DatabaseHealthIndicator, RedisHealthIndicator, SriHealthIndicator],
 })
 export class StatusModule {}

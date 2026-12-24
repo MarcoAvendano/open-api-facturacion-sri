@@ -55,6 +55,8 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
+    this.assertTenantActive(user);
+
     // Actualizar última conexión
     await this.repository.updateLastLogin(user.id);
 
@@ -67,20 +69,48 @@ export class AuthService {
    * Refresca la sesión usando un Refresh Token
    */
   async refreshToken(dto: RefreshTokenDto): Promise<AuthResponseDto> {
+    const payload = this.verifyRefreshToken(dto.refreshToken);
+
     try {
-      const payload = this.jwtService.verify<JwtPayload>(dto.refreshToken);
+      // Firma con los datos vigentes en la BD, no con los del token anterior
+      return this.generateTokens(await this.validatePayload(payload, true));
+    } catch (error) {
+      // Un fallo de la BD no significa que la sesión haya dejado de valer
+      if (!(error instanceof UnauthorizedException)) throw error;
+      throw this.refreshRejected(error.message);
+    }
+  }
 
-      if (payload.type !== 'refresh') {
-        throw new UnauthorizedException('Token inválido para refrescar sesión');
-      }
+  private verifyRefreshToken(token: string): JwtPayload {
+    let payload: JwtPayload;
+    try {
+      payload = this.jwtService.verify<JwtPayload>(token);
+    } catch (error) {
+      throw this.refreshRejected((error as Error).message);
+    }
+    if (payload.type !== 'refresh') {
+      throw this.refreshRejected('Token inválido para refrescar sesión');
+    }
+    return payload;
+  }
 
-      // Validar que el usuario sigue activo en la BD (permitir refresh tokens)
-      await this.validatePayload(payload, true);
+  private refreshRejected(reason: string): UnauthorizedException {
+    this.logger.warn(`Refresh token fallido: ${reason}`);
+    return new UnauthorizedException('Refresh token inválido o expirado');
+  }
 
-      return this.generateTokens(payload);
-    } catch (error: any) {
-      this.logger.warn(`Refresh token fallido: ${error.message}`);
-      throw new UnauthorizedException('Refresh token inválido o expirado');
+  /** Un tenant suspendido o inactivo deja sin acceso a todos sus usuarios. */
+  private assertTenantActive(user: {
+    rol: string;
+    tenant_id: string | null;
+    tenant_estado: string | null;
+  }): void {
+    if (
+      (user.rol as UserRole) !== UserRole.SUPERADMIN &&
+      user.tenant_id &&
+      user.tenant_estado !== 'ACTIVO'
+    ) {
+      throw new UnauthorizedException('El tenant está suspendido o inactivo');
     }
   }
 
@@ -229,7 +259,8 @@ export class AuthService {
   }
 
   /**
-   * Valida un payload JWT y retorna el usuario (usado por JwtStrategy)
+   * Valida un payload JWT y lo retorna con el email, rol y tenant vigentes en
+   * la BD: el token puede ser anterior a un cambio de rol o de tenant.
    */
   async validatePayload(
     payload: JwtPayload,
@@ -248,6 +279,13 @@ export class AuthService {
       );
     }
 
-    return payload;
+    this.assertTenantActive(user);
+
+    return {
+      ...payload,
+      email: user.email,
+      rol: user.rol as UserRole,
+      tenantId: user.tenant_id,
+    };
   }
 }

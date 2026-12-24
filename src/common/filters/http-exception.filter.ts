@@ -12,6 +12,12 @@ import { Request, Response } from 'express';
 const redact = (text: string) =>
   text.replace(/([?&](?:token|signature)=)[^&\s]*/g, '$1***');
 
+/**
+ * Los errores de pg y del sistema traen `code`; su mensaje revela tablas,
+ * direcciones o rutas del servidor. Los de la aplicación no lo traen.
+ */
+const isInfrastructureError = (error: Error) => 'code' in error;
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -23,6 +29,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Error interno del servidor';
+    let detail: string | undefined;
     let stack: string | undefined;
 
     if (exception instanceof HttpException) {
@@ -33,12 +40,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
           ? exceptionResponse
           : (exceptionResponse as any).message || exception.message;
     } else if (exception instanceof Error) {
-      message = exception.message;
+      if (!isInfrastructureError(exception)) message = exception.message;
+      detail = exception.message;
       stack = exception.stack;
     }
 
     this.logger.error(
-      redact(`${request.method} ${request.url} - ${status} - ${message}`),
+      redact(
+        `${request.method} ${request.url} - ${status} - ${detail ?? message}`,
+      ),
       stack && redact(stack),
     );
 
