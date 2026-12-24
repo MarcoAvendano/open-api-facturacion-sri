@@ -142,6 +142,7 @@ psql -U postgres -d tu_db -f database/init.sql
 #   database/actualizaciones/secuenciales-por-ambiente.sql   (con la API detenida)
 #   database/actualizaciones/logo-emisor.sql
 #   database/actualizaciones/catalogo-clientes-productos.sql
+#   database/actualizaciones/referencia-externa.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -342,7 +343,13 @@ Catálogo de cada tenant. Solo con JWT: las API keys reciben 403. `ADMIN` y `USE
 | `DELETE` | `/clientes/:id`, `/productos/:id` | Baja lógica |
 | `POST` | `/clientes/:id/reactivar`, `/productos/:id/reactivar` | Reactivar |
 
-Cada comprobante conserva su propia copia de los datos, que nunca cambia. Al crear un cliente o producto se vinculan los comprobantes anteriores del tenant con esa identificación o ese código, sin modificarlos.
+Cada comprobante conserva su propia copia de los datos y además se vincula solo, por identificación o código, sin modificar el catálogo:
+
+- Clientes en facturas, notas de crédito y de débito; productos en facturas y notas de crédito. Consumidor final nunca es un cliente.
+- Lo que no existe se crea solo si el comprobante es de producción y está `AUTORIZADO`, también si se autoriza después. Un producto nuevo, además, solo si se emitió con API key.
+- Un fallo del catálogo nunca impide una emisión.
+
+Las cinco rutas de emisión admiten `referenciaExterna` para repetir un pedido sin emitir dos veces: ver [docs/integraciones.md](./docs/integraciones.md#reintentos-seguros-referenciaexterna).
 
 ### Catálogos SRI
 

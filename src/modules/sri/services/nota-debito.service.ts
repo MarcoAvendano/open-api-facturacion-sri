@@ -7,6 +7,12 @@ import { SriSoapClient } from './sri-soap.client';
 import { SriRepositoryService } from './sri-repository.service';
 import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import {
+  SISTEMA_API,
+  type ContextoEmision,
+} from '../interfaces/contexto-emision';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateNotaDebitoDto, NotaDebitoResponseDto } from '../dto';
 import {
@@ -34,6 +40,8 @@ export class NotaDebitoService {
     private readonly base: SriBaseService,
     private readonly catalogoValidator: CatalogoValidatorService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly referencias: ReferenciaExternaService,
+    private readonly vinculos: VinculoCatalogoService,
   ) {}
 
   /**
@@ -41,6 +49,7 @@ export class NotaDebitoService {
    */
   async emitirNotaDebito(
     dto: CreateNotaDebitoDto,
+    contexto: ContextoEmision = {},
   ): Promise<NotaDebitoResponseDto> {
     this.logger.log('Iniciando emisión de nota de débito');
 
@@ -154,6 +163,10 @@ export class NotaDebitoService {
       );
       this.logger.log('XML de nota de débito firmado con XAdES-BES');
 
+      if (contexto.reserva) {
+        await this.referencias.marcarEnvio(contexto.reserva, claveAcceso);
+      }
+
       const resultado = await this.sriSoapClient.enviarYAutorizar(
         xmlFirmado,
         claveAcceso,
@@ -173,7 +186,9 @@ export class NotaDebitoService {
           xml,
           xmlFirmado,
           resultado,
+          contexto,
         );
+        await this.vinculos.vincular(claveAcceso);
       } else {
         this.logger.warn(
           'Emisor no encontrado en BD, nota de débito no persistida',
@@ -215,6 +230,7 @@ export class NotaDebitoService {
     xmlSinFirma: string,
     xmlFirmado: string,
     resultado: SriOperationResult,
+    contexto: ContextoEmision,
   ): Promise<void> {
     try {
       await this.repository.executeInTransaction(async (tx) => {
@@ -231,6 +247,8 @@ export class NotaDebitoService {
             fecha_emision: dto.fechaEmision.split('/').reverse().join('-'),
             estado: resultado.success ? 'AUTORIZADO' : resultado.estado,
             estado_sri: resultado.estado,
+            tipo_sistema_externo: contexto.porApiKey ? SISTEMA_API : undefined,
+            id_referencia_externa: dto.referenciaExterna,
             fecha_autorizacion: resultado.fechaAutorizacion,
             numero_autorizacion: resultado.numeroAutorizacion || claveAcceso,
             total_sin_impuestos: notaDebito.infoNotaDebito.totalSinImpuestos,

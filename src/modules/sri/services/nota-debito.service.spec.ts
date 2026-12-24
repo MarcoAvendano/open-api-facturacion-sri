@@ -16,6 +16,8 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateNotaDebitoDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para NotaDebitoService.emitirNotaDebito
@@ -153,7 +155,12 @@ describe('NotaDebitoService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         NotaDebitoService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: ClaveAccesoService,
           useValue: {

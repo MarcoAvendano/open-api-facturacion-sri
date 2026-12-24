@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateRetencionDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para RetencionService.emitirRetencion
@@ -160,6 +161,7 @@ describe('RetencionService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         RetencionService,
         {
           provide: ClaveAccesoService,

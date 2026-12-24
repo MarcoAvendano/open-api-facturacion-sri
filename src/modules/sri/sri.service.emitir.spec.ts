@@ -16,6 +16,8 @@ import { XmlStorageService } from './services/xml-storage.service';
 import { AnulacionesRepository } from './anulaciones.repository';
 import { CreateFacturaDto } from './dto';
 import { TipoIdentificacion, FormaPago } from './constants';
+import { VinculoCatalogoService } from '../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from './referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para SriService.emitirFactura
@@ -72,7 +74,12 @@ describe('SriService — Emisión Factura', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         SriService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: SriSoapClient,
           useValue: {

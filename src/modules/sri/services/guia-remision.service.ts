@@ -7,6 +7,11 @@ import { SriSoapClient } from './sri-soap.client';
 import { SriRepositoryService } from './sri-repository.service';
 import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
+import {
+  SISTEMA_API,
+  type ContextoEmision,
+} from '../interfaces/contexto-emision';
 import { CreateGuiaRemisionDto, GuiaRemisionResponseDto } from '../dto';
 import {
   InfoTributaria,
@@ -31,6 +36,7 @@ export class GuiaRemisionService {
     private readonly xmlStorage: XmlStorageService,
     private readonly base: SriBaseService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly referencias: ReferenciaExternaService,
   ) {}
 
   /**
@@ -38,6 +44,7 @@ export class GuiaRemisionService {
    */
   async emitirGuiaRemision(
     dto: CreateGuiaRemisionDto,
+    contexto: ContextoEmision = {},
   ): Promise<GuiaRemisionResponseDto> {
     this.logger.log('Iniciando emisión de guía de remisión');
 
@@ -143,6 +150,10 @@ export class GuiaRemisionService {
       );
       this.logger.log('XML de guía de remisión firmado con XAdES-BES');
 
+      if (contexto.reserva) {
+        await this.referencias.marcarEnvio(contexto.reserva, claveAcceso);
+      }
+
       const resultado = await this.sriSoapClient.enviarYAutorizar(
         xmlFirmado,
         claveAcceso,
@@ -162,6 +173,7 @@ export class GuiaRemisionService {
           xml,
           xmlFirmado,
           resultado,
+          contexto,
         );
       } else {
         this.logger.warn(
@@ -204,6 +216,7 @@ export class GuiaRemisionService {
     xmlSinFirma: string,
     xmlFirmado: string,
     resultado: SriOperationResult,
+    contexto: ContextoEmision,
   ): Promise<void> {
     try {
       await this.repository.executeInTransaction(async (tx) => {
@@ -223,6 +236,8 @@ export class GuiaRemisionService {
               .join('-'),
             estado: resultado.success ? 'AUTORIZADO' : resultado.estado,
             estado_sri: resultado.estado,
+            tipo_sistema_externo: contexto.porApiKey ? SISTEMA_API : undefined,
+            id_referencia_externa: dto.referenciaExterna,
             fecha_autorizacion: resultado.fechaAutorizacion,
             numero_autorizacion: resultado.numeroAutorizacion || claveAcceso,
             // Campos específicos de Guía de Remisión

@@ -22,7 +22,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Factura:** `propina` opcional en `POST /sri/emitir/factura`. Se suma al total, no a la base ni al IVA.
 - **Comprobantes:** `GET /sri/comprobantes?ambiente=1|2` filtra por ambiente. Una API key solo puede pedir el suyo (403 con el otro).
 - **Logo del emisor:** `PUT`, `GET` y `DELETE /emisores/:id/logo` (PNG o JPEG de hasta 1 MB, guardado en la base). `ADMIN` lo cambia y cualquier usuario del tenant lo lee; las API keys no acceden a estas rutas. Los emisores devuelven `tieneLogo` y el RIDE imprime el logo.
-- **Clientes y productos:** catálogo por tenant en `/clientes` y `/productos` (solo JWT). Al crear uno se vinculan los comprobantes anteriores del tenant con esa identificación o ese código.
+- **Clientes y productos:** catálogo por tenant en `/clientes` y `/productos` (solo JWT). Los comprobantes se vinculan solos por identificación y código; en producción, al autorizarse, se crea el cliente que falte y, si emitió una API key, también el producto.
+- **Referencia externa:** `referenciaExterna` opcional en las cinco emisiones. Repetir el mismo pedido devuelve el comprobante ya emitido (200, `duplicado: true`); con otros datos o en curso responde 409. El listado y el detalle la devuelven.
 
 ### Cambiado
 
@@ -53,7 +54,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 4. **Detenga la API**, ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/secuenciales-por-ambiente.sql` y despliegue la versión nueva: la anterior no puede emitir sobre el esquema nuevo. Cada contador se copia a pruebas y a producción para no repetir números; si un ambiente debe empezar en otro valor, cámbielo con `PATCH /emisores/secuenciales/...?ambiente=`.
 5. Asigne tenant a los emisores que no lo tengan (`ruc-unico.sql` los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez y a un tenant sin emisor.
 6. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/logo-emisor.sql` antes de desplegar. Si usa su propia copia de `templates/` (volumen `HOST_TEMPLATES_PATH`), actualice `ride.html` para que el RIDE muestre el logo.
-7. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/catalogo-clientes-productos.sql` antes de desplegar. Crea las tablas, crea los clientes de los comprobantes de producción autorizados (con los datos más recientes) y vincula los comprobantes existentes. No crea productos ni borra datos, y se puede repetir.
+7. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/catalogo-clientes-productos.sql` antes de desplegar. Crea las tablas, crea los clientes de los comprobantes de producción autorizados (con los datos más recientes) y vincula los comprobantes existentes. No crea productos ni borra datos, y se puede repetir: hágalo otra vez después de desplegar para incluir lo emitido entre tanto.
+8. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/referencia-externa.sql` antes de desplegar.
 
 ---
 

@@ -16,6 +16,8 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateFacturaDto } from '../dto';
 import { TipoIdentificacion, FormaPago, Ambiente } from '../constants';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para FacturaService.emitirFactura
@@ -164,7 +166,12 @@ describe('FacturaService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         FacturaService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: ClaveAccesoService,
           useValue: {

@@ -27,7 +27,12 @@ describe('SriService — Consultas', () => {
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         SriService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: SriSoapClient,
           useValue: {
@@ -1763,3 +1768,5 @@ import { NotaCreditoService } from './services/nota-credito.service';
 import { NotaDebitoService } from './services/nota-debito.service';
 import { RetencionService } from './services/retencion.service';
 import { GuiaRemisionService } from './services/guia-remision.service';
+import { VinculoCatalogoService } from '../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from './referencias/referencia-externa.service';

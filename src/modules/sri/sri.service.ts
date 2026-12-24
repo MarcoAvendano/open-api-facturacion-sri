@@ -17,6 +17,13 @@ import {
   GuiaRemisionService,
   XmlBuilderService,
 } from './services';
+import { VinculoCatalogoService } from '../vinculos/vinculo-catalogo.service';
+import type { ContextoEmision } from './interfaces/contexto-emision';
+import {
+  ReferenciaExternaService,
+  type EmisionDuplicada,
+  type PedidoEmision,
+} from './referencias/referencia-externa.service';
 import { AnulacionesRepository } from './anulaciones.repository';
 import { avisarResultadoSri } from './utils/eventos-comprobante';
 import {
@@ -38,7 +45,11 @@ import {
   GuiaRemisionResponseDto,
   EmisionEncoladaResponseDto,
 } from './dto';
-import { Ambiente, TIPO_COMPROBANTE_DESCRIPCIONES } from './constants';
+import {
+  Ambiente,
+  TipoComprobante,
+  TIPO_COMPROBANTE_DESCRIPCIONES,
+} from './constants';
 
 @Injectable()
 export class SriService {
@@ -58,7 +69,31 @@ export class SriService {
     private readonly xmlBuilder: XmlBuilderService,
     private readonly anulaciones: AnulacionesRepository,
     @InjectQueue('sri-emision') private readonly emisionQueue: Queue,
+    private readonly vinculos: VinculoCatalogoService,
+    private readonly referencias: ReferenciaExternaService,
   ) {}
+
+  /**
+   * Con `referenciaExterna`, la reserva antes de emitir o encolar, y la libera
+   * si algo falla sin haber llegado a enviar.
+   */
+  private async conReferencia<T>(
+    tipo: TipoComprobante,
+    dto: PedidoEmision,
+    contexto: ContextoEmision | undefined,
+    emitir: (contexto?: ContextoEmision) => Promise<T>,
+  ): Promise<T | EmisionDuplicada> {
+    if (!dto.referenciaExterna) return emitir(contexto);
+    const { reserva, duplicado } = await this.referencias.reservar(tipo, dto);
+    if (duplicado) return duplicado;
+    if (!reserva) return emitir(contexto);
+    try {
+      return await emitir({ ...contexto, reserva });
+    } catch (error) {
+      await this.referencias.liberar(reserva);
+      throw error;
+    }
+  }
 
   // ==========================================
   // FACTURA — Delegado a FacturaService
@@ -80,22 +115,33 @@ export class SriService {
 
   async emitirFactura(
     dto: CreateFacturaDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.facturaService.emitirFactura(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'FACTURA',
+    return this.conReferencia(
+      TipoComprobante.FACTURA,
       dto,
-    });
-    this.logger.log(`Factura encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Factura encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.facturaService.emitirFactura(dto, contexto)
+            : this.facturaService.emitirFactura(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'FACTURA',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Factura encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Factura encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   async generarXmlPreview(dto: CreateFacturaDto): Promise<string> {
@@ -116,22 +162,33 @@ export class SriService {
 
   async emitirNotaCredito(
     dto: CreateNotaCreditoDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.notaCreditoService.emitirNotaCredito(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'NOTA_CREDITO',
+    return this.conReferencia(
+      TipoComprobante.NOTA_CREDITO,
       dto,
-    });
-    this.logger.log(`Nota de crédito encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Nota de crédito encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.notaCreditoService.emitirNotaCredito(dto, contexto)
+            : this.notaCreditoService.emitirNotaCredito(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'NOTA_CREDITO',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Nota de crédito encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Nota de crédito encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -140,22 +197,33 @@ export class SriService {
 
   async emitirNotaDebito(
     dto: CreateNotaDebitoDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.notaDebitoService.emitirNotaDebito(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'NOTA_DEBITO',
+    return this.conReferencia(
+      TipoComprobante.NOTA_DEBITO,
       dto,
-    });
-    this.logger.log(`Nota de débito encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Nota de débito encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.notaDebitoService.emitirNotaDebito(dto, contexto)
+            : this.notaDebitoService.emitirNotaDebito(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'NOTA_DEBITO',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Nota de débito encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Nota de débito encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -164,22 +232,33 @@ export class SriService {
 
   async emitirRetencion(
     dto: CreateRetencionDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.retencionService.emitirRetencion(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'RETENCION',
+    return this.conReferencia(
+      TipoComprobante.COMPROBANTE_RETENCION,
       dto,
-    });
-    this.logger.log(`Retención encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Retención encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.retencionService.emitirRetencion(dto, contexto)
+            : this.retencionService.emitirRetencion(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'RETENCION',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Retención encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Retención encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -188,22 +267,33 @@ export class SriService {
 
   async emitirGuiaRemision(
     dto: CreateGuiaRemisionDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.guiaRemisionService.emitirGuiaRemision(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'GUIA_REMISION',
+    return this.conReferencia(
+      TipoComprobante.GUIA_REMISION,
       dto,
-    });
-    this.logger.log(`Guía de remisión encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Guía de remisión encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.guiaRemisionService.emitirGuiaRemision(dto, contexto)
+            : this.guiaRemisionService.emitirGuiaRemision(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'GUIA_REMISION',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Guía de remisión encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Guía de remisión encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -364,6 +454,7 @@ export class SriService {
       razonSocialEmisor: c.razon_social_emisor,
       identificacionComprador: c.identificacion_comprador,
       razonSocialComprador: c.razon_social_comprador,
+      referenciaExterna: c.referencia_externa,
       subtotal: parseFloat(c.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(c.total_impuestos) || 0,
       total: parseFloat(c.total ?? '') || 0,
@@ -438,6 +529,7 @@ export class SriService {
       razonSocialEmisor: comprobante.razon_social_emisor,
       identificacionComprador: comprobante.identificacion_comprador,
       razonSocialComprador: comprobante.razon_social_comprador,
+      referenciaExterna: comprobante.id_referencia_externa,
       subtotal: parseFloat(comprobante.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(comprobante.total_impuestos) || 0,
       total: parseFloat(comprobante.total ?? '') || 0,
@@ -651,6 +743,10 @@ export class SriService {
     }
 
     this.logger.log(`Reenviando comprobante ${claveAcceso} al SRI`);
+
+    if (comprobante.id_referencia_externa) {
+      await this.referencias.reclamarReenvio(comprobante);
+    }
 
     // Reenviar al SRI
     const resultado = await this.sriSoapClient.enviarYAutorizar(
@@ -1399,7 +1495,7 @@ export class SriService {
     comprobanteId: string,
     cambios: ComprobanteCambios & { estado: string },
   ): Promise<{ estado: string; cambio: boolean }> {
-    return this.repository.executeInTransaction(async (tx) => {
+    const guardado = await this.repository.executeInTransaction(async (tx) => {
       const actual = await this.repository.lockComprobanteByClaveAcceso(
         claveAcceso,
         tx,
@@ -1420,6 +1516,11 @@ export class SriService {
         cambio: actual?.estado !== 'AUTORIZADO',
       };
     });
+    // Sincronización y reintento: una autorización tardía crea en el catálogo
+    if (guardado.estado === 'AUTORIZADO') {
+      await this.vinculos.vincular(claveAcceso);
+    }
+    return guardado;
   }
 
   // ==========================================

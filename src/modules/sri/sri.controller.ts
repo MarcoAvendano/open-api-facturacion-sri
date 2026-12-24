@@ -45,6 +45,8 @@ import {
 import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 import type { Ambiente } from './constants';
 import { RideService } from './services/ride.service';
+import type { ContextoEmision } from './interfaces/contexto-emision';
+import { DuplicadoInterceptor } from './referencias/duplicado.interceptor';
 import {
   CreateFacturaDto,
   FacturaResponseDto,
@@ -64,6 +66,9 @@ import {
   ComprobanteDetalladoDto,
 } from './dto/query-comprobantes.dto';
 import { RespuestaAnulacionDto } from './dto/anulacion-receptor.dto';
+
+const CONFLICTO_REFERENCIA =
+  '`referenciaExterna` usada con otros datos, o emisión en curso o de resultado incierto (con `claveAcceso` si se conoce)';
 
 @ApiTags('SRI - Facturación Electrónica')
 @ApiBearerAuth('JWT')
@@ -125,6 +130,11 @@ export class SriController {
     }
   }
 
+  /** Vacío sin API key. Sale de la sesión, nunca del cuerpo. */
+  private contextoDe(user: JwtPayload): [ContextoEmision?] {
+    return user.apiKey ? [{ porApiKey: true }] : [];
+  }
+
   /**
    * Solo SUPERADMIN y el tenant dueño del emisor pueden anular. Más estricto
    * que `validateRucAccess`: sin dueño conocido o sin tenant, solo SUPERADMIN.
@@ -165,6 +175,8 @@ export class SriController {
 
   @Post('emitir/factura')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // 10 facturas/min por IP
   @ApiOperation({
@@ -192,11 +204,13 @@ export class SriController {
     this.logger.log(`POST /sri/emitir/factura`);
     // Validar que el RUC del emisor pertenece al tenant del usuario
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirFactura(dto);
+    return this.sriService.emitirFactura(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/nota-credito')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de crédito electrónica',
@@ -222,11 +236,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-credito`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirNotaCredito(dto);
+    return this.sriService.emitirNotaCredito(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/nota-debito')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de débito electrónica',
@@ -251,11 +267,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-debito`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirNotaDebito(dto);
+    return this.sriService.emitirNotaDebito(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/retencion')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir comprobante de retención electrónico',
@@ -280,11 +298,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
     this.logger.log(`POST /sri/emitir/retencion`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirRetencion(dto);
+    return this.sriService.emitirRetencion(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/guia-remision')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir guía de remisión electrónica',
@@ -310,7 +330,7 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
     this.logger.log(`POST /sri/emitir/guia-remision`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirGuiaRemision(dto);
+    return this.sriService.emitirGuiaRemision(dto, ...this.contextoDe(user));
   }
 
   @Get('autorizar/:claveAcceso')

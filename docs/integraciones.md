@@ -65,6 +65,50 @@ Cada ambiente tiene sus propios secuenciales: emitir en pruebas no avanza la num
 
 Sin API key (JWT), si se omite `ambiente` al emitir se usa el del emisor, no `SRI_ENVIRONMENT`.
 
+## Clientes y productos
+
+No hay que enviar identificadores: cada comprobante se vincula con el catálogo del tenant por el tipo y número de identificación del receptor y por el `codigoPrincipal` de cada línea.
+
+- Se vinculan el cliente en facturas, notas de crédito y de débito, y los productos en facturas y notas de crédito. Retenciones y guías no. Consumidor final nunca es un cliente.
+- Lo que ya existe, activo o inactivo, se vincula y **no se modifica**.
+- Lo que no existe se crea solo en producción y cuando el comprobante queda `AUTORIZADO`, aunque sea más tarde (sincronización o reintento). En pruebas solo se vincula.
+- Emitiendo con API key, el producto nuevo toma código, código auxiliar, descripción, precio unitario y la tarifa de IVA de la línea, con origen `API`.
+
+La key no puede consultar ni modificar `/clientes` ni `/productos` (403).
+
+## Reintentos seguros: `referenciaExterna`
+
+Campo opcional (hasta 100 caracteres) de las cinco emisiones, con key o con JWT. Envíe su número de orden y, ante un corte o un timeout, **repita la misma petición**:
+
+```bash
+curl -i -X POST http://localhost:3001/sri/emitir/factura \
+  -H "X-API-Key: sk_live_..." -H "Content-Type: application/json" \
+  -d @factura.json   # incluye "referenciaExterna": "ORDEN-1042"
+```
+
+Es única por emisor, ambiente y tipo de comprobante. Sin ella, cada petición emite un comprobante nuevo.
+
+| Respuesta | Significado | Qué hacer |
+|-----------|-------------|-----------|
+| 201 | Emitido (o encolado) ahora | Guardar `claveAcceso` |
+| 200 con `duplicado: true` | Ya se había emitido; no se usó secuencial ni se contactó al SRI | Usar ese comprobante y revisar `estado` |
+| 409 `La referencia externa ya se usó con otros datos` | El pedido cambió | Revisar; un pedido distinto lleva otra referencia |
+| 409 `La emisión con esta referencia está en curso o su resultado es incierto` | Se está emitiendo, o el SRI no respondió | Reintentar más tarde. Si trae `claveAcceso`, consultar `GET /sri/verificar/:claveAcceso` |
+
+```json
+{
+  "success": false,
+  "error": "La emisión con esta referencia está en curso o su resultado es incierto",
+  "claveAcceso": "0702202601...49 dígitos"
+}
+```
+
+Un duplicado puede venir sin autorizar (`success: false`, por ejemplo `PENDIENTE`): la API no lo vuelve a emitir.
+
+La referencia vuelve a quedar libre si el envío falló antes de contactar al SRI, o si el comprobante quedó `DEVUELTA`, `RECHAZADO` o `ANULADO`. Un comprobante cuya referencia ya pasó a otra emisión no se puede reintentar.
+
+Si el SRI no respondió y la API no llegó a guardar el comprobante (puede pasar en notas, retenciones y guías), la referencia queda en 409 de forma permanente: verifique la `claveAcceso` en el SRI antes de emitir el pedido con otra referencia.
+
 ## Errores
 
 | Código | Causa                                                                                      |
@@ -80,6 +124,8 @@ Sin API key (JWT), si se omite `ambiente` al emitir se usa el del emisor, no `SR
 
 ```bash
 psql -U postgres -d tu_db -f database/actualizaciones/api-keys.sql
+psql -v ON_ERROR_STOP=1 -U postgres -d tu_db -f database/actualizaciones/catalogo-clientes-productos.sql
+psql -v ON_ERROR_STOP=1 -U postgres -d tu_db -f database/actualizaciones/referencia-externa.sql
 ```
 
 ## Auditoría

@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateGuiaRemisionDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para GuiaRemisionService.emitirGuiaRemision
@@ -154,6 +155,7 @@ describe('GuiaRemisionService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         GuiaRemisionService,
         {
           provide: ClaveAccesoService,

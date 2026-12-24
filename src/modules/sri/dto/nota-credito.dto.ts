@@ -18,6 +18,7 @@ import {
   CampoAdicionalDto,
   DetalleAdicionalDto,
 } from './common.dto';
+import { ReferenciaExterna } from './referencia-externa';
 import { Ambiente, TipoEmision } from '../constants';
 
 /**
@@ -78,6 +79,9 @@ export class DetalleNotaCreditoDto {
  * DTO para crear una Nota de Crédito
  */
 export class CreateNotaCreditoDto {
+  @ReferenciaExterna()
+  referenciaExterna?: string;
+
   @ApiPropertyOptional({
     description:
       'Ambiente SRI: 1 pruebas, 2 producción. Por defecto, el de la API key o, sin key, el del emisor',
@@ -199,4 +203,9 @@ export class NotaCreditoResponseDto {
 
   @ApiPropertyOptional({ description: 'Mensajes del SRI' })
   mensajes?: any[];
+
+  @ApiPropertyOptional({
+    description: 'La referencia externa ya se había emitido (200)',
+  })
+  duplicado?: boolean;
 }

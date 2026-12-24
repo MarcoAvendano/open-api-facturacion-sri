@@ -210,9 +210,15 @@ Catálogo de cada tenant. Se dan de baja (`estado`), nunca se borran. `origen` e
 | `clientes` | `tenant_id`, `tipo_identificacion`, `identificacion` | `razon_social`, `direccion`, `email`, `telefono`. Nunca tipo `07` |
 | `productos` | `tenant_id`, `codigo` | `codigo_auxiliar`, `nombre`, `precio` (sin IVA), `codigo_porcentaje_iva` |
 
-`comprobantes.receptor_id` y `comprobante_detalles.producto_id` apuntan a ellos (`ON DELETE SET NULL`). El comprobante conserva su propia copia de los datos, que es el documento legal.
+`comprobantes.receptor_id` y `comprobante_detalles.producto_id` apuntan a ellos (`ON DELETE SET NULL`). El comprobante conserva su propia copia de los datos, que es el documento legal. `comprobantes.tipo_sistema_externo` es `API` si se emitió con API key.
 
 En bases anteriores: `database/actualizaciones/catalogo-clientes-productos.sql`.
+
+### `referencias_externas`
+
+Reserva de cada `referenciaExterna`, única por `emisor_id`, `ambiente`, `tipo_comprobante` y `referencia`. `hash` resume los datos del pedido y `clave_acceso` se guarda antes de contactar al SRI. El valor queda además en `comprobantes.id_referencia_externa`.
+
+En bases anteriores: `database/actualizaciones/referencia-externa.sql`.
 
 ## Diagrama ER
 

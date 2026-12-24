@@ -142,6 +142,7 @@ export class ComprobanteResponseDto {
   // Comprador/Sujeto
   identificacionComprador: string;
   razonSocialComprador: string;
+  referenciaExterna?: string | null;
 
   // Totales
   subtotal: number;

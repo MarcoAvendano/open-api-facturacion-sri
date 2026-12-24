@@ -88,6 +88,7 @@ export type ComprobanteListado = Pick<
     total: ComprobantesSelect['importe_total'];
     identificacion_comprador: ComprobantesSelect['receptor_identificacion'];
     razon_social_comprador: ComprobantesSelect['receptor_razon_social'];
+    referencia_externa: ComprobantesSelect['id_referencia_externa'];
     ruc_emisor: EmisoresSelect['ruc'];
     razon_social_emisor: EmisoresSelect['razon_social'];
     establecimiento: EstablecimientosSelect['codigo'];
@@ -759,6 +760,7 @@ export class SriRepositoryService {
         total: comprobantes.importe_total,
         identificacion_comprador: comprobantes.receptor_identificacion,
         razon_social_comprador: comprobantes.receptor_razon_social,
+        referencia_externa: comprobantes.id_referencia_externa,
         ruc_emisor: emisores.ruc,
         razon_social_emisor: emisores.razon_social,
         establecimiento: establecimientos.codigo,

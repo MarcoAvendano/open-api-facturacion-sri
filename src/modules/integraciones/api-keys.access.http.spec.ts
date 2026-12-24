@@ -258,16 +258,20 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
   });
 
   describe('ambiente en la emisión', () => {
+    /** Las emisiones por key lo dicen; la vista previa no emite. */
+    const contexto = (metodo: string) =>
+      metodo === 'generarXmlPreview' ? [] : [{ porApiKey: true }];
+
     it.each(EMISIONES)(
       '%s trata ambiente null como ausente',
       async (url, metodo) => {
         await conKey('post', url, '2')
           .send({ emisor: { ruc: RUC }, ambiente: null })
           .expect((res) => expect(res.status).toBeLessThan(300));
-        expect(sri[metodo]).toHaveBeenLastCalledWith({
-          emisor: { ruc: RUC },
-          ambiente: '2',
-        });
+        expect(sri[metodo]).toHaveBeenLastCalledWith(
+          { emisor: { ruc: RUC }, ambiente: '2' },
+          ...contexto(metodo),
+        );
       },
     );
 
@@ -276,10 +280,10 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
         await conKey('post', url, ambiente)
           .send({ emisor: { ruc: RUC } })
           .expect((res) => expect(res.status).toBeLessThan(300));
-        expect(sri[metodo]).toHaveBeenLastCalledWith({
-          emisor: { ruc: RUC },
-          ambiente,
-        });
+        expect(sri[metodo]).toHaveBeenLastCalledWith(
+          { emisor: { ruc: RUC }, ambiente },
+          ...contexto(metodo),
+        );
       }
       await conKey('post', url, '2')
         .send({ emisor: { ruc: RUC }, ambiente: '2' })
