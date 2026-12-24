@@ -604,13 +604,17 @@ export class FacturaService {
     dtoDetalles: CreateFacturaDto['detalles'],
   ): DetalleFactura[] {
     return dtoDetalles.map((d) => {
-      const subtotal = d.cantidad * d.precioUnitario;
+      const subtotal = new Decimal(d.cantidad)
+        .times(d.precioUnitario)
+        .toNumber();
       if (d.descuento > subtotal) {
         throw new BadRequestException(
           `Descuento (${d.descuento}) no puede ser mayor al subtotal del detalle (${subtotal})`,
         );
       }
-      const precioTotalSinImpuesto = subtotal - d.descuento;
+      const precioTotalSinImpuesto = new Decimal(subtotal)
+        .minus(d.descuento)
+        .toNumber();
 
       return {
         codigoPrincipal: d.codigoPrincipal,

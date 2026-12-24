@@ -30,6 +30,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Corregido
 
+- La factura ya no rechaza un descuento igual al subtotal por errores de redondeo (por ejemplo, 29 sobre 100 × 0.29).
 - `GET /sri/comprobantes` respeta `page`: antes devolvía siempre la primera página.
 
 ### Seguridad

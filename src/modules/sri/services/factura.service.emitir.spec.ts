@@ -806,6 +806,26 @@ describe('FacturaService — Emisión', () => {
     expectNothingIssued();
   });
 
+  it('acepta un descuento total aunque el producto no sea exacto en binario', async () => {
+    const dto = createValidDto();
+    // 100 * 0.29 es 28.999999999999996 en punto flotante
+    Object.assign(dto.detalles[0], {
+      cantidad: 100,
+      precioUnitario: 0.29,
+      descuento: 29,
+    });
+    dto.detalles[0].impuestos[0].baseImponible = 0;
+    dto.detalles[0].impuestos[0].valor = 0;
+    dto.secuencial = '1';
+
+    await service.generarXmlPreview(dto);
+
+    const [{ detalles, infoFactura }] =
+      xmlBuilderService.buildFactura.mock.calls[0];
+    expect(detalles[0].precioTotalSinImpuesto).toBe(0);
+    expect(infoFactura.importeTotal).toBe(0);
+  });
+
   // ==========================================
   // U-FAC-16: generarXmlPreview sin secuencial
   // ==========================================
