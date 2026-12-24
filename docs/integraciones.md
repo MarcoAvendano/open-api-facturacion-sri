@@ -59,9 +59,11 @@ Opera sobre todos los emisores de su tenant y solo en estas rutas:
 
 - **Al emitir:** si omites `ambiente`, se usa el de la key. Si envías otro, responde 403.
 - **Con una clave de acceso:** si el comprobante es del otro ambiente, responde 403.
-- **Al listar:** solo devuelve comprobantes del ambiente de la key.
+- **Al listar:** solo devuelve comprobantes del ambiente de la key. `?ambiente=` es opcional; con el otro ambiente responde 403.
 
-Los secuenciales son compartidos: emitir en pruebas también avanza la numeración del punto de emisión. Usa un punto de emisión distinto para probar.
+Cada ambiente tiene sus propios secuenciales: emitir en pruebas no avanza la numeración de producción.
+
+Sin API key (JWT), si se omite `ambiente` al emitir se usa el del emisor, no `SRI_ENVIRONMENT`.
 
 ## Errores
 

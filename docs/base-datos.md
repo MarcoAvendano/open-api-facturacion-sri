@@ -22,9 +22,11 @@ Almacena información de los contribuyentes emisores.
 | `contribuyente_especial` | VARCHAR     | Nro. contribuyente especial |
 | `activo`                 | BOOLEAN     | Estado activo               |
 
-Un RUC pertenece a un solo emisor, y un emisor a un solo tenant. Un emisor sin
-tenant solo es accesible para SUPERADMIN, que puede asignarlo una vez con
-`PUT /emisores/:id` (`tenantId`).
+Un RUC pertenece a un solo emisor, y un tenant tiene un solo emisor, activo o
+inactivo (`emisores_tenant_id_key`). Un emisor sin tenant no cuenta y solo es
+accesible para SUPERADMIN, que puede asignarlo una vez con `PUT /emisores/:id`
+(`tenantId`). En bases anteriores:
+`database/actualizaciones/emisor-unico-por-tenant.sql`.
 
 ---
 
@@ -40,6 +42,25 @@ Puntos de emisión por establecimiento.
 | `punto_emision`   | VARCHAR(3) | Código punto emisión   |
 | `direccion`       | TEXT       | Dirección del local    |
 | `activo`          | BOOLEAN    | Estado activo          |
+
+---
+
+### `secuenciales`
+
+Último número usado por punto de emisión, tipo de comprobante y ambiente
+(`secuenciales_punto_tipo_ambiente_key`).
+
+| Columna             | Tipo       | Descripción                      |
+| ------------------- | ---------- | -------------------------------- |
+| `id`                | UUID       | Identificador único              |
+| `punto_emision_id`  | UUID       | FK a puntos_emision              |
+| `tipo_comprobante`  | VARCHAR(2) | Código tipo (01, 04, 05, 06, 07) |
+| `ultimo_secuencial` | INTEGER    | Último número usado              |
+| `updated_at`        | TIMESTAMPTZ | Última modificación             |
+| `ambiente`          | VARCHAR(1) | 1=Pruebas, 2=Producción          |
+
+En bases anteriores: `database/actualizaciones/secuenciales-por-ambiente.sql`,
+con la API detenida. Copia cada contador a ambos ambientes.
 
 ---
 

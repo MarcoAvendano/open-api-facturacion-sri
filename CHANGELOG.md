@@ -18,6 +18,14 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Usuarios:** el `SUPERADMIN` lista usuarios y cambia su rol, tenant o estado en `/usuarios`.
 - **Invitaciones:** en `/invitaciones` genera un enlace de un solo uso, válido por 72 horas, con el que cada persona define su contraseña. Las instalaciones existentes deben ejecutar `database/actualizaciones/invitaciones.sql` antes de desplegar.
 - **Tenants:** `GET /tenants?q=` busca por nombre, combinable con los demás filtros.
+- **Secuenciales por ambiente:** pruebas y producción numeran por separado. Las rutas de secuenciales y de puntos de emisión aceptan `?ambiente=1|2`; sin él usan el del emisor. Cada secuencial devuelve su `ambiente`.
+- **Comprobantes:** `GET /sri/comprobantes?ambiente=1|2` filtra por ambiente. Una API key solo puede pedir el suyo (403 con el otro).
+
+### Cambiado
+
+- **Ambiente al emitir:** con JWT y sin `ambiente`, se usa el del emisor y **ya no el del servidor** (`SRI_ENVIRONMENT`). Un emisor en producción emite comprobantes con validez fiscal aunque el servidor esté en `development`. Se respeta el `ambiente` enviado y, con API key, el de la key.
+- **Un emisor por tenant:** crear o asignar un segundo emisor, activo o inactivo, responde 409 `El tenant ya tiene un emisor`.
+- **Permisos:** solo `ADMIN` y `SUPERADMIN` crean, editan o inactivan el emisor y sus puntos de emisión, cambian secuenciales y suben o eliminan certificados. `USER` conserva la lectura y la emisión.
 
 ### Seguridad
 
@@ -32,7 +40,10 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 ### Cómo actualizar
 
 1. En una base existente ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/ruc-unico.sql`. Si hay RUC repetidos, los lista y no cambia nada.
-2. Asigne tenant a los emisores que no lo tengan (el script los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez.
+2. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/emisor-unico-por-tenant.sql`. Si hay tenants con varios emisores, los lista con sus RUC y no cambia nada: decida cuál conserva cada tenant y mueva o elimine los demás (eliminar un emisor borra sus comprobantes).
+3. Revise el `ambiente` de cada emisor: ahora decide con qué ambiente emiten los usuarios que no lo envían.
+4. **Detenga la API**, ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/secuenciales-por-ambiente.sql` y despliegue la versión nueva: la anterior no puede emitir sobre el esquema nuevo. Cada contador se copia a pruebas y a producción para no repetir números; si un ambiente debe empezar en otro valor, cámbielo con `PATCH /emisores/secuenciales/...?ambiente=`.
+5. Asigne tenant a los emisores que no lo tengan (`ruc-unico.sql` los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez y a un tenant sin emisor.
 
 ---
 

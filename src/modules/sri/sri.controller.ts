@@ -440,11 +440,24 @@ export class SriController {
       'Obtiene lista paginada de comprobantes con filtros opcionales',
   })
   @ApiResponse({ status: 200, description: 'Lista de comprobantes' })
+  @ApiResponse({
+    status: 403,
+    description: 'La API key no tiene acceso a este ambiente',
+  })
   async listarComprobantes(
     @Query() query: QueryComprobantesDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<PaginatedComprobantesDto> {
     this.logger.log('GET /sri/comprobantes');
+    if (
+      user.apiKey &&
+      query.ambiente &&
+      query.ambiente !== user.apiKey.ambiente
+    ) {
+      throw new ForbiddenException(
+        'La API key no tiene acceso a este ambiente',
+      );
+    }
     const soloAmbiente = user.apiKey && { ambiente: user.apiKey.ambiente };
 
     if (user.rol !== UserRole.SUPERADMIN) {

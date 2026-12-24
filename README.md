@@ -138,6 +138,8 @@ psql -U postgres -d tu_db -f database/init.sql
 #   database/actualizaciones/ruc-unico.sql
 #   database/actualizaciones/api-keys.sql
 #   database/actualizaciones/invitaciones.sql
+#   database/actualizaciones/emisor-unico-por-tenant.sql
+#   database/actualizaciones/secuenciales-por-ambiente.sql   (con la API detenida)
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -504,8 +506,8 @@ El sistema incluye seguridad JWT con tres niveles de acceso:
 | Rol | Permisos |
 |-----|----------|
 | `SUPERADMIN` | Acceso total. Crea tenants y usuarios. |
-| `ADMIN` | Gestiona su tenant: emisores, comprobantes, webhooks. |
-| `USER` | Emite comprobantes dentro de su tenant. |
+| `ADMIN` | Gestiona su tenant: su emisor (uno solo), puntos de emisión, secuenciales, certificado, comprobantes y webhooks. |
+| `USER` | Consulta y emite comprobantes dentro de su tenant. No modifica el emisor, sus puntos de emisión, secuenciales ni certificado. |
 
 ### Credenciales iniciales
 

@@ -437,7 +437,7 @@
                 "emisores"
               ]
             },
-            "description": "Crea emisor. ambiente: PRUEBAS|PRODUCCION. El ID se guarda en emisorId."
+            "description": "Crea emisor. ambiente: PRUEBAS|PRODUCCION. El ID se guarda en emisorId. Requiere ADMIN o SUPERADMIN. Un emisor por tenant: 409 \"El tenant ya tiene un emisor\"."
           },
           "response": []
         },
@@ -465,7 +465,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo."
+            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo. Requiere ADMIN o SUPERADMIN. 409 si el tenant ya tiene un emisor."
           },
           "response": []
         },
@@ -484,7 +484,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Inactiva emisor (soft delete). Valida acceso por tenant."
+            "description": "Inactiva emisor (soft delete). Valida acceso por tenant. Requiere ADMIN o SUPERADMIN."
           },
           "response": []
         }
@@ -509,7 +509,7 @@
                 "{{certFileName}}"
               ]
             },
-            "description": "Elimina certificado .p12 y limpia los campos de certificado en emisores asociados."
+            "description": "Elimina certificado .p12 y limpia los campos de certificado en emisores asociados. Requiere ADMIN o SUPERADMIN."
           },
           "response": []
         },
@@ -663,7 +663,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Lista puntos de emisión activos de un emisor con sus secuenciales."
+            "description": "Lista puntos de emisión activos de un emisor con sus secuenciales. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -684,7 +684,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Obtiene un punto de emisión con todos sus secuenciales."
+            "description": "Obtiene un punto de emisión con todos sus secuenciales. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -728,7 +728,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Crea punto de emisión e inicializa secuenciales para todos los tipos (01,04,05,06,07). Error 409 si ya existe."
+            "description": "Crea punto de emisión e inicializa secuenciales para todos los tipos (01,04,05,06,07). Error 409 si ya existe. Un secuencial por tipo y ambiente. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -758,7 +758,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Actualiza descripción y/o dirección del punto de emisión."
+            "description": "Actualiza descripción y/o dirección del punto de emisión. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -779,7 +779,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Inactiva punto de emisión (soft delete)."
+            "description": "Inactiva punto de emisión (soft delete). Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         }
@@ -804,7 +804,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Todos los secuenciales de todos los puntos del emisor."
+            "description": "Todos los secuenciales de todos los puntos del emisor. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -825,7 +825,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Secuenciales de un punto específico (uno por tipo de comprobante)."
+            "description": "Secuenciales de un punto específico (uno por tipo de comprobante). Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -856,7 +856,7 @@
                 "01"
               ]
             },
-            "description": "Modifica secuencial de un tipo. Tipos: 01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención. Error 400 si valor negativo."
+            "description": "Modifica secuencial de un tipo. Tipos: 01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención. Error 400 si valor negativo. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         }
@@ -1214,7 +1214,7 @@
                 {
                   "key": "tipoComprobante",
                   "value": "01",
-                  "description": "01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención",
+                  "description": "01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención Filtro opcional ambiente=1|2; con API key solo el suyo (403 con el otro).",
                   "disabled": true
                 },
                 {

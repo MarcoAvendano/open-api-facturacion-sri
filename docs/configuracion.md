@@ -75,6 +75,8 @@
 
 ## Ambientes SRI
 
+El ambiente de cada comprobante es el `ambiente` del pedido; si se omite, el de la API key o, sin key, el del emisor. Ese valor decide el endpoint y el secuencial. `SRI_ENVIRONMENT` no decide el ambiente de lo que se emite por la API.
+
 ### Pruebas (development)
 
 ```
