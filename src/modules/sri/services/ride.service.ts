@@ -6,20 +6,60 @@ import { TemplateService } from '../../template/template.service';
 import {
   SriRepositoryService,
   type ComprobanteConDetalles,
+  type DestinatarioConDetalles,
+  type DetalleAdicionalResumen,
   type DetalleResumen,
   type ImpuestoResumen,
   type InfoAdicionalResumen,
+  type MotivoResumen,
   type PagoResumen,
   type TotalResumen,
 } from './sri-repository.service';
 import { TIPO_COMPROBANTE_DESCRIPCIONES } from '../constants';
 import {
   Ambiente,
+  TipoComprobante,
   TipoEmision,
   TipoIdentificacion,
 } from '../constants/sri.enums';
+import type { ComprobanteRetencionesSelect } from '../../../database/schema';
 
 type AnyRecord = Record<string, any>;
+
+/** Filas propias de cada tipo; lo que no aplica queda sin definir. */
+type FilasPorTipo = {
+  detallesAdicionales: DetalleAdicionalResumen[];
+  motivos?: MotivoResumen[];
+  retenciones?: ComprobanteRetencionesSelect[];
+  destinatarios?: DestinatarioConDetalles[];
+};
+
+/** Código de impuesto IVA, ICE e IRBPNR */
+const IVA = '2';
+const ICE = '3';
+const IRBPNR = '5';
+
+/** Tarifa de cada código de porcentaje de IVA gravado */
+const TARIFAS_IVA: Record<string, number> = {
+  '2': 12,
+  '3': 14,
+  '4': 15,
+  '5': 5,
+  '10': 13,
+};
+
+/** Códigos de porcentaje de IVA sin tarifa gravada */
+const SUBTOTALES_SIN_IVA = [
+  ['0', 'Subtotal 0%'],
+  ['6', 'Subtotal No objeto de IVA'],
+  ['7', 'Subtotal Exento de IVA'],
+];
+
+const IMPUESTOS_RETENIDOS: Record<string, string> = {
+  '1': 'RENTA',
+  '2': 'IVA',
+  '6': 'ISD',
+};
 
 @Injectable()
 export class RideService {
@@ -45,20 +85,43 @@ export class RideService {
       throw new NotFoundException(`Comprobante ${claveAcceso} no encontrado`);
     }
 
-    const detalles = await this.repository.findDetallesByComprobanteId(
-      comprobante.id,
-    );
+    const tipo = comprobante.tipo_comprobante as TipoComprobante;
+    const esGuia = tipo === TipoComprobante.GUIA_REMISION;
+    const esRetencion = tipo === TipoComprobante.COMPROBANTE_RETENCION;
+    const esNotaDebito = tipo === TipoComprobante.NOTA_DEBITO;
+    const conDetalles = !esGuia && !esRetencion && !esNotaDebito;
+
+    const detalles = conDetalles
+      ? await this.repository.findDetallesByComprobanteId(comprobante.id)
+      : [];
     const totales = await this.repository.findTotalesByComprobanteId(
       comprobante.id,
     );
-    const impuestos = await this.repository.findImpuestosByComprobanteId(
-      comprobante.id,
-    );
+    const impuestos = conDetalles
+      ? await this.repository.findImpuestosByComprobanteId(comprobante.id)
+      : [];
     const pagos = await this.repository.findPagosByComprobanteId(
       comprobante.id,
     );
     const infoAdicional =
       await this.repository.findInfoAdicionalByComprobanteId(comprobante.id);
+
+    const filas: FilasPorTipo = {
+      detallesAdicionales: conDetalles
+        ? await this.repository.findDetallesAdicionalesByComprobanteId(
+            comprobante.id,
+          )
+        : [],
+      motivos: esNotaDebito
+        ? await this.repository.findMotivosByComprobanteId(comprobante.id)
+        : undefined,
+      retenciones: esRetencion
+        ? await this.repository.findRetencionesByComprobanteId(comprobante.id)
+        : undefined,
+      destinatarios: esGuia
+        ? await this.repository.findDestinatariosByComprobanteId(comprobante.id)
+        : undefined,
+    };
 
     const rideData = this.mapComprobanteToRideData(
       comprobante,
@@ -67,6 +130,7 @@ export class RideService {
       impuestos,
       pagos,
       infoAdicional,
+      filas,
     );
 
     const templatePath = this.templateService.findTemplate(
@@ -75,9 +139,13 @@ export class RideService {
 
     const logo = await this.logoParaRide(comprobante.emisor_id);
 
+    // El diseño HTML usa flex: necesita Chrome, no LibreOffice
     return this.pdfService.generatePDF(
       logo ? { ...rideData, logo } : rideData,
       templatePath,
+      templatePath.toLowerCase().endsWith('.html')
+        ? { converter: 'C' }
+        : undefined,
     );
   }
 
@@ -106,6 +174,7 @@ export class RideService {
     impuestos: ImpuestoResumen[],
     pagos: PagoResumen[],
     infoAdicional: InfoAdicionalResumen[],
+    filas: FilasPorTipo,
   ): AnyRecord {
     const ambienteDesc =
       (comprobante.ambiente as Ambiente) === Ambiente.PRODUCCION
@@ -163,10 +232,13 @@ export class RideService {
       obligadoContabilidad:
         String(comprobante.obligado_contabilidad) === 'true' ? 'SI' : 'NO',
       contribuyenteEspecial: comprobante.contribuyente_especial || '',
-      agenteRetencion:
-        String(comprobante.agente_retencion) === 'true' ? 'SI' : '',
+      agenteRetencion: this.formatAgenteRetencion(comprobante.agente_retencion),
       contribuyenteRimpe:
         String(comprobante.contribuyente_rimpe) === 'true' ? 'SI' : '',
+      regimen:
+        String(comprobante.contribuyente_rimpe) === 'true'
+          ? 'CONTRIBUYENTE RÉGIMEN RIMPE'
+          : '',
 
       // Comprobante
       tipoComprobanteDescripcion: tipoCompDesc,
@@ -176,7 +248,7 @@ export class RideService {
       puntoEmision: comprobante.punto_emision || '',
       secuencial: comprobante.secuencial || '',
       numeroComprobante: `${comprobante.establecimiento || ''}-${comprobante.punto_emision || ''}-${comprobante.secuencial || ''}`,
-      fechaEmisionFormato: this.formatFecha(comprobante.fecha_emision),
+      fechaEmisionFormato: this.formatSoloFecha(comprobante.fecha_emision),
       claveAcceso: comprobante.clave_acceso || '',
       estado: comprobante.estado || '',
       numAutorizacion: comprobante.num_autorizacion || '',
@@ -202,26 +274,38 @@ export class RideService {
       totalFormato: this.formatMoneda(total, moneda),
       moneda,
 
+      // Datos propios de cada tipo (las claves que no aplican no viajan)
+      ...this.mapDatosPorTipo(comprobante, detalles, totales, filas, moneda),
+      tieneInfoAdicional:
+        comprobante.receptor_email ||
+        comprobante.receptor_telefono ||
+        infoAdicional?.length ||
+        pagos.length
+          ? 'SI'
+          : undefined,
+
       // Detalles (items) con impuestos embebidos
-      detalles: detalles.map((d) => ({
-        codigoPrincipal: d.codigo_principal || '',
-        codigoAuxiliar: d.codigo_auxiliar || '',
-        descripcion: d.descripcion || '',
-        cantidadFormato: this.formatNumero(parseFloat(d.cantidad ?? '') || 0),
-        precioUnitarioFormato: this.formatMoneda(
-          parseFloat(d.precio_unitario ?? '') || 0,
-          moneda,
-        ),
-        descuentoFormato: this.formatMoneda(
-          parseFloat(d.descuento ?? '') || 0,
-          moneda,
-        ),
-        subtotalFormato: this.formatMoneda(
-          parseFloat(d.subtotal ?? '') || 0,
-          moneda,
-        ),
-        impuestos: impuestosByDetalle[d.id] || [],
-      })),
+      detalles: this.tieneDetalles(comprobante.tipo_comprobante)
+        ? detalles.map((d) => ({
+            codigoPrincipal: d.codigo_principal || '',
+            codigoAuxiliar: d.codigo_auxiliar || '',
+            descripcion: d.descripcion || '',
+            cantidadFormato: this.formatPreciso(d.cantidad),
+            precioUnitarioFormato: `${moneda === 'USD' ? '$' : ''}${this.formatPreciso(d.precio_unitario)}`,
+            detallesAdicionales: filas.detallesAdicionales
+              .filter((a) => a.comprobante_detalle_id === d.id)
+              .map((a) => ({ nombre: a.nombre, valor: a.valor })),
+            descuentoFormato: this.formatMoneda(
+              parseFloat(d.descuento ?? '') || 0,
+              moneda,
+            ),
+            subtotalFormato: this.formatMoneda(
+              parseFloat(d.subtotal ?? '') || 0,
+              moneda,
+            ),
+            impuestos: impuestosByDetalle[d.id] || [],
+          }))
+        : undefined,
 
       // Totales agrupados (impuestos)
       totales: totales.map((t) => ({
@@ -245,6 +329,9 @@ export class RideService {
         formaPagoDescripcion: this.getFormaPagoDescripcion(p.forma_pago),
         totalFormato: this.formatMoneda(parseFloat(p.total ?? '') || 0, moneda),
         plazo: p.plazo ? String(p.plazo) : '',
+        plazoFormato: p.plazo
+          ? `${p.plazo} ${p.unidad_tiempo || ''}`.trim()
+          : '',
         unidadTiempo: p.unidad_tiempo || '',
       })),
 
@@ -254,6 +341,213 @@ export class RideService {
         valor: ia.valor || '',
       })),
     };
+  }
+
+  /** La nota de débito, la guía y la retención no tienen líneas. */
+  private tieneDetalles(tipo: string): boolean {
+    return !(
+      [
+        TipoComprobante.NOTA_DEBITO,
+        TipoComprobante.GUIA_REMISION,
+        TipoComprobante.COMPROBANTE_RETENCION,
+      ] as string[]
+    ).includes(tipo);
+  }
+
+  private mapDatosPorTipo(
+    comprobante: ComprobanteConDetalles,
+    detalles: DetalleResumen[],
+    totales: TotalResumen[],
+    filas: FilasPorTipo,
+    moneda: string,
+  ): AnyRecord {
+    const tipo = comprobante.tipo_comprobante as TipoComprobante;
+    const dinero = (valor: string | null) =>
+      this.formatMoneda(parseFloat(valor ?? '') || 0, moneda);
+    const conDesglose =
+      tipo !== TipoComprobante.GUIA_REMISION &&
+      tipo !== TipoComprobante.COMPROBANTE_RETENCION;
+    const modificaOtro =
+      tipo === TipoComprobante.NOTA_CREDITO ||
+      tipo === TipoComprobante.NOTA_DEBITO;
+
+    return {
+      desglose: conDesglose
+        ? this.desglosar(comprobante, detalles, totales, moneda)
+        : undefined,
+      guiaRemision:
+        tipo === TipoComprobante.FACTURA
+          ? comprobante.guia_remision || ''
+          : undefined,
+      periodoFiscal: comprobante.periodo_fiscal || undefined,
+      modificado: modificaOtro
+        ? {
+            documento: `${this.nombreDocumento(comprobante.doc_modificado_tipo)} ${this.formatNumeroDocumento(comprobante.doc_modificado_numero)}`,
+            fecha: this.formatSoloFecha(comprobante.doc_modificado_fecha),
+          }
+        : undefined,
+      motivo:
+        tipo === TipoComprobante.NOTA_CREDITO
+          ? comprobante.motivo || ''
+          : undefined,
+      motivos: filas.motivos?.map((m) => ({
+        razon: m.razon,
+        valorFormato: dinero(m.valor),
+      })),
+      retenciones: filas.retenciones?.map((r) => ({
+        documento: this.nombreDocumento(r.cod_doc_sustento),
+        numero: this.formatNumeroDocumento(r.num_doc_sustento),
+        fecha: this.formatSoloFecha(r.fecha_emision_doc_sustento),
+        impuesto: IMPUESTOS_RETENIDOS[r.codigo] || r.codigo,
+        codigoRetencion: r.codigo_retencion,
+        baseImponibleFormato: dinero(r.base_imponible),
+        porcentajeFormato: (
+          parseFloat(r.porcentaje_retener ?? '') || 0
+        ).toFixed(2),
+        valorFormato: dinero(r.valor_retenido),
+      })),
+      totalRetenidoFormato: filas.retenciones
+        ? this.formatMoneda(
+            this.sumar(filas.retenciones.map((r) => r.valor_retenido)),
+            moneda,
+          )
+        : undefined,
+      transportista:
+        tipo === TipoComprobante.GUIA_REMISION
+          ? {
+              identificacion: comprobante.ruc_transportista || '',
+              razonSocial: comprobante.razon_social_transportista || '',
+              placa: comprobante.placa || '',
+              dirPartida: comprobante.dir_partida || '',
+              fechaInicio: this.formatSoloFecha(
+                comprobante.fecha_ini_transporte,
+              ),
+              fechaFin: this.formatSoloFecha(comprobante.fecha_fin_transporte),
+            }
+          : undefined,
+      destinatarios: filas.destinatarios?.map((d) => ({
+        razonSocial: d.razon_social_destinatario,
+        identificacion: d.identificacion_destinatario,
+        direccion: d.dir_destinatario || '',
+        email: d.email_destinatario || '',
+        motivo: d.motivo_traslado || '',
+        ruta: d.ruta || '',
+        establecimiento: d.cod_estab_destino || '',
+        documentoAduanero: d.doc_aduanero_unico || '',
+        documento: d.num_doc_sustento
+          ? `${this.nombreDocumento(d.cod_doc_sustento)} ${this.formatNumeroDocumento(d.num_doc_sustento)}`.trim()
+          : '',
+        fechaDocumento: this.formatSoloFecha(d.fecha_emision_doc_sustento),
+        autorizacionDocumento: d.num_aut_doc_sustento || '',
+        detalles: d.detalles.map((item) => ({
+          codigo: item.codigo_interno,
+          codigoAdicional: item.codigo_adicional || '',
+          descripcion: item.descripcion,
+          cantidadFormato: this.formatPreciso(item.cantidad),
+        })),
+      })),
+    };
+  }
+
+  /** Filas del cuadro de totales de factura y notas, sin el valor total. */
+  private desglosar(
+    comprobante: ComprobanteConDetalles,
+    detalles: DetalleResumen[],
+    totales: TotalResumen[],
+    moneda: string,
+  ): { descripcion: string; valorFormato: string }[] {
+    const fila = (descripcion: string, valor: number) => ({
+      descripcion,
+      valorFormato: this.formatMoneda(valor, moneda),
+    });
+    const iva = totales.filter((t) => t.codigo === IVA);
+    const gravadas = iva
+      .filter(
+        (t) => !SUBTOTALES_SIN_IVA.some(([c]) => c === t.codigo_porcentaje),
+      )
+      .map((t) => {
+        // Las notas guardan la tarifa en NULL y el código 8 es diferenciado
+        const tarifa =
+          TARIFAS_IVA[t.codigo_porcentaje] ?? (parseFloat(t.tarifa ?? '') || 0);
+        return {
+          ...t,
+          tarifa,
+          etiqueta: tarifa ? `${tarifa}%` : 'Diferenciado',
+        };
+      })
+      .sort((a, b) => b.tarifa - a.tarifa);
+    const impuesto = (codigo: string, nombre: string) => {
+      const filas = totales.filter((t) => t.codigo === codigo);
+      return filas.length
+        ? [fila(nombre, this.sumar(filas.map((t) => t.valor)))]
+        : [];
+    };
+    const tipo = comprobante.tipo_comprobante as TipoComprobante;
+    const propina = parseFloat(comprobante.propina ?? '') || 0;
+    // La nota de crédito guarda el total en 0: se suman sus líneas
+    const descuento =
+      tipo === TipoComprobante.NOTA_CREDITO
+        ? this.sumar(detalles.map((d) => d.descuento))
+        : parseFloat(comprobante.total_descuento ?? '') || 0;
+
+    return [
+      ...gravadas.map((t) =>
+        fila(`Subtotal ${t.etiqueta}`, this.sumar([t.base_imponible])),
+      ),
+      ...SUBTOTALES_SIN_IVA.map(([codigo, nombre]) =>
+        fila(
+          nombre,
+          this.sumar(
+            iva
+              .filter((t) => t.codigo_porcentaje === codigo)
+              .map((t) => t.base_imponible),
+          ),
+        ),
+      ),
+      fila('Subtotal sin impuestos', this.sumar([comprobante.subtotal])),
+      ...(tipo === TipoComprobante.NOTA_DEBITO
+        ? []
+        : [fila('Total Descuento', descuento)]),
+      ...impuesto(ICE, 'ICE'),
+      ...gravadas.map((t) => fila(`IVA ${t.etiqueta}`, this.sumar([t.valor]))),
+      ...impuesto(IRBPNR, 'IRBPNR'),
+      ...(propina > 0 ? [fila('Propina', propina)] : []),
+    ];
+  }
+
+  /** Suma columnas `numeric`, que llegan como texto. */
+  private sumar(valores: (string | null | undefined)[]): number {
+    return valores.reduce((s, v) => s + (parseFloat(v ?? '') || 0), 0);
+  }
+
+  private nombreDocumento(codigo: string | null | undefined): string {
+    if (!codigo) return '';
+    return TIPO_COMPROBANTE_DESCRIPCIONES[codigo] || `Documento ${codigo}`;
+  }
+
+  /** 15 dígitos seguidos se muestran como 001-001-000000001. */
+  private formatNumeroDocumento(numero: string | null | undefined): string {
+    return (numero || '').replace(/^(\d{3})(\d{3})(\d{9})$/, '$1-$2-$3');
+  }
+
+  /** El agente de retención guarda el número de su resolución. */
+  private formatAgenteRetencion(
+    valor: string | boolean | null | undefined,
+  ): string {
+    const texto = String(valor ?? '');
+    if (texto === 'false') return '';
+    return texto === 'true' ? 'SI' : texto;
+  }
+
+  /**
+   * DD/MM/YYYY. Una columna `date` llega como texto y no se convierte a
+   * `Date`, que la correría un día al oeste de UTC.
+   */
+  private formatSoloFecha(fecha: Date | string | null | undefined): string {
+    const partes =
+      typeof fecha === 'string' && /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha);
+    if (partes) return `${partes[3]}/${partes[2]}/${partes[1]}`;
+    return this.formatFecha(fecha).slice(0, 10);
   }
 
   /**
@@ -285,10 +579,12 @@ export class RideService {
   }
 
   /**
-   * Formatea un número (cantidad)
+   * Cantidad o precio unitario: de 2 a 6 decimales, según los guardados
    */
-  private formatNumero(valor: number): string {
-    return valor.toFixed(2);
+  private formatPreciso(valor: string | null | undefined): string {
+    return (parseFloat(valor ?? '') || 0)
+      .toFixed(6)
+      .replace(/(\.\d\d\d*?)0+$/, '$1');
   }
 
   /**

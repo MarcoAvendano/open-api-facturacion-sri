@@ -81,4 +81,6 @@ skills-lock.json
 AGENTS.md
 
 # Certificados de firma subidos por los emisores
-/certs/
+/certs
+/xmls
+/pdfs

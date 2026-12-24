@@ -27,6 +27,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Cambiado
 
+- **RIDE:** nuevo diseño de `templates/ride.html`, con secciones para factura, nota de crédito, nota de débito, guía de remisión y retención. La fecha de emisión sale sin hora. Las instalaciones con su propia copia de `templates/` deben actualizar `ride.html`, y el renderizado necesita un Carbone con el conversor Chrome.
 - **Ambiente al emitir:** con JWT y sin `ambiente`, se usa el del emisor y **ya no el del servidor** (`SRI_ENVIRONMENT`). Un emisor en producción emite comprobantes con validez fiscal aunque el servidor esté en `development`. Se respeta el `ambiente` enviado y, con API key, el de la key.
 - **Un emisor por tenant:** crear o asignar un segundo emisor, activo o inactivo, responde 409 `El tenant ya tiene un emisor`.
 - **Permisos:** solo `ADMIN` y `SUPERADMIN` crean, editan o inactivan el emisor y sus puntos de emisión, cambian secuenciales y suben o eliminan certificados. `USER` conserva la lectura y la emisión.
@@ -36,6 +37,9 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - Si el SRI contesta que la clave de acceso ya está registrada (43) o en procesamiento (70), se consulta su autorización. Antes el comprobante quedaba `DEVUELTA` aunque el SRI lo tuviera.
 - Si el SRI no responde, las notas de crédito y de débito, retenciones y guías quedan guardadas como `PENDIENTE`, igual que las facturas. Antes no quedaba registro de ellas.
 - La factura ya no rechaza un descuento igual al subtotal por errores de redondeo (por ejemplo, 29 sobre 100 × 0.29).
+- El RIDE de notas, guías y retenciones imprime sus datos propios: documento modificado y motivo, razones, destinatarios con sus ítems e impuestos retenidos.
+- El RIDE muestra los detalles adicionales de cada línea, hasta 6 decimales en cantidad y precio unitario, el régimen RIMPE y el número de resolución del agente de retención.
+- Se guardan el período fiscal de la retención y, en la guía, la ruta, el establecimiento destino, el documento aduanero y la autorización del sustento (recortados al tamaño de su columna). Los comprobantes anteriores no tienen estos datos.
 - `GET /sri/comprobantes` respeta `page`: antes devolvía siempre la primera página.
 
 ### Seguridad

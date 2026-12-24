@@ -24,6 +24,10 @@ import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
 import { avisarResultadoSri } from '../utils/eventos-comprobante';
 import { sinRespuestaDelSri } from '../utils/sin-respuesta';
 
+/** Primeros `max` caracteres, contados como PostgreSQL (no en UTF-16). */
+const recortar = (texto: string | undefined, max: number) =>
+  texto === undefined ? undefined : [...texto].slice(0, max).join('');
+
 @Injectable()
 export class GuiaRemisionService {
   private readonly logger = new Logger(GuiaRemisionService.name);
@@ -297,6 +301,12 @@ export class GuiaRemisionService {
               dir_destinatario: dest.dirDestinatario,
               email_destinatario: dest.emailDestinatario,
               motivo_traslado: dest.motivoTraslado,
+              // El SRI ya autorizó y el DTO no limita el largo: se recorta
+              // al tamaño de la columna para no perder el registro
+              ruta: recortar(dest.ruta, 300),
+              cod_estab_destino: recortar(dest.codEstabDestino, 3),
+              doc_aduanero_unico: recortar(dest.docAduaneroUnico, 20),
+              num_aut_doc_sustento: recortar(dest.numAutDocSustento, 49),
               cod_doc_sustento: dest.codDocSustento,
               num_doc_sustento: dest.numDocSustento,
               fecha_emision_doc_sustento: dest.fechaEmisionDocSustento

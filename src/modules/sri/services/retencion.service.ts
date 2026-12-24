@@ -270,6 +270,7 @@ export class RetencionService {
             receptor_identificacion: dto.sujetoRetenido.identificacion,
             receptor_razon_social: dto.sujetoRetenido.razonSocial,
             receptor_email: dto.sujetoRetenido.email,
+            periodo_fiscal: dto.periodoFiscal,
           },
           tx,
         );

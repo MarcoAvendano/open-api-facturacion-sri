@@ -157,6 +157,17 @@ export type InfoAdicionalResumen = Pick<
   'nombre' | 'valor'
 >;
 
+export type DetalleAdicionalResumen = Pick<
+  DetallesAdicionalesSelect,
+  'comprobante_detalle_id' | 'nombre' | 'valor'
+>;
+
+export type MotivoResumen = Pick<MotivosNotaDebitoSelect, 'razon' | 'valor'>;
+
+export type DestinatarioConDetalles = GuiaDestinatariosSelect & {
+  detalles: GuiaDetallesSelect[];
+};
+
 export type XmlPaths = Pick<
   ComprobanteXmlsSelect,
   'xml_firmado_path' | 'xml_autorizado_path'
@@ -950,6 +961,85 @@ export class SriRepositoryService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Obtiene los detalles adicionales de las líneas de un comprobante
+   */
+  async findDetallesAdicionalesByComprobanteId(
+    comprobanteId: string,
+  ): Promise<DetalleAdicionalResumen[]> {
+    return this.db.orm
+      .select({
+        comprobante_detalle_id: detalles_adicionales.comprobante_detalle_id,
+        nombre: detalles_adicionales.nombre,
+        valor: detalles_adicionales.valor,
+      })
+      .from(detalles_adicionales)
+      .innerJoin(
+        comprobante_detalles,
+        eq(
+          detalles_adicionales.comprobante_detalle_id,
+          comprobante_detalles.id,
+        ),
+      )
+      .where(eq(comprobante_detalles.comprobante_id, comprobanteId))
+      .orderBy(asc(detalles_adicionales.id));
+  }
+
+  /**
+   * Obtiene los motivos (razón y valor) de una nota de débito
+   */
+  async findMotivosByComprobanteId(
+    comprobanteId: string,
+  ): Promise<MotivoResumen[]> {
+    return this.db.orm
+      .select({
+        razon: motivos_nota_debito.razon,
+        valor: motivos_nota_debito.valor,
+      })
+      .from(motivos_nota_debito)
+      .where(eq(motivos_nota_debito.comprobante_id, comprobanteId))
+      .orderBy(asc(motivos_nota_debito.id));
+  }
+
+  /**
+   * Obtiene las retenciones de un comprobante de retención
+   */
+  async findRetencionesByComprobanteId(
+    comprobanteId: string,
+  ): Promise<ComprobanteRetencionesSelect[]> {
+    return this.db.orm
+      .select()
+      .from(comprobante_retenciones)
+      .where(eq(comprobante_retenciones.comprobante_id, comprobanteId))
+      .orderBy(asc(comprobante_retenciones.id));
+  }
+
+  /**
+   * Obtiene los destinatarios de una guía de remisión, cada uno con sus ítems
+   */
+  async findDestinatariosByComprobanteId(
+    comprobanteId: string,
+  ): Promise<DestinatarioConDetalles[]> {
+    const destinatarios = await this.db.orm
+      .select()
+      .from(guia_destinatarios)
+      .where(eq(guia_destinatarios.comprobante_id, comprobanteId))
+      .orderBy(asc(guia_destinatarios.created_at), asc(guia_destinatarios.id));
+    const detalles = await this.db.orm
+      .select(getTableColumns(guia_detalles))
+      .from(guia_detalles)
+      .innerJoin(
+        guia_destinatarios,
+        eq(guia_detalles.destinatario_id, guia_destinatarios.id),
+      )
+      .where(eq(guia_destinatarios.comprobante_id, comprobanteId))
+      .orderBy(asc(guia_detalles.created_at), asc(guia_detalles.id));
+    return destinatarios.map((destinatario) => ({
+      ...destinatario,
+      detalles: detalles.filter((d) => d.destinatario_id === destinatario.id),
+    }));
   }
 
   /**

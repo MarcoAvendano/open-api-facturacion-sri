@@ -818,6 +818,20 @@ describe('RetencionService — Emisión', () => {
   });
 
   // ==========================================
+  it('guarda el período fiscal', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '1'.repeat(49),
+      estado: 'AUTORIZADO',
+      mensajes: [],
+    });
+    await service.emitirRetencion(createValidDto());
+
+    expect(repository.createComprobante.mock.calls[0][0]).toMatchObject({
+      periodo_fiscal: '01/2026',
+    });
+  });
+
   // U-RET-17: Info adicional se persiste cuando existe
   // ==========================================
   it('U-RET-17: Info adicional se persiste cuando existe en el DTO', async () => {

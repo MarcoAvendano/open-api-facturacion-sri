@@ -6,7 +6,7 @@ import {
   ForbiddenException,
   ConflictException,
 } from '@nestjs/common';
-import type { EmisoresUpdate } from '../../database/schema';
+import type { EmisoresInsert, EmisoresUpdate } from '../../database/schema';
 import { EmisoresRepository, type EmisorPublico } from './emisores.repository';
 import {
   CreateEmisorDto,
@@ -241,7 +241,7 @@ export class EmisoresService {
       );
     }
 
-    const nuevo = {
+    const nuevo: EmisoresInsert = {
       ruc: dto.ruc,
       razon_social: dto.razonSocial,
       nombre_comercial: dto.nombreComercial || null,

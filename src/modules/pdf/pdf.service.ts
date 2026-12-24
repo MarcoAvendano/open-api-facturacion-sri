@@ -41,10 +41,14 @@ export class PdfService {
 
   /**
    * Generate a PDF using the Carbone API
+   *
+   * `options` agrega opciones de renderizado; `converter` solo se envía
+   * cuando la salida configurada es PDF.
    */
   async generatePDF(
     jsonData: Record<string, unknown>,
     templatePath: string,
+    options: Record<string, unknown> = {},
   ): Promise<Buffer> {
     // 1. Upload template to Carbone
     const formData = new FormData();
@@ -87,11 +91,15 @@ export class PdfService {
     const templateId = templateResponse.data.data.templateId;
 
     // 2. Render PDF
+    const { converter, ...otras } = options;
+    const salida = this.carboneRenderOptions.convertTo ?? 'pdf';
     const renderResponse = await axios.post(
       `${this.carboneApi}/render/${templateId}`,
       {
         data: jsonData,
         ...this.carboneRenderOptions,
+        ...otras,
+        ...(converter !== undefined && salida === 'pdf' && { converter }),
       },
     );
 

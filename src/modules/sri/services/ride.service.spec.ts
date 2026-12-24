@@ -38,6 +38,7 @@ describe('RideService', () => {
             findImpuestosByComprobanteId: () => [],
             findPagosByComprobanteId: () => [],
             findInfoAdicionalByComprobanteId: () => [],
+            findDetallesAdicionalesByComprobanteId: () => [],
           },
         },
       ],
@@ -80,6 +81,7 @@ describe('RideService', () => {
             findImpuestosByComprobanteId: () => [],
             findPagosByComprobanteId: () => [],
             findInfoAdicionalByComprobanteId: () => [],
+            findDetallesAdicionalesByComprobanteId: () => [],
           },
         },
       ],
@@ -89,6 +91,31 @@ describe('RideService', () => {
     const [[data]] = generatePDF.mock.calls as [[Record<string, unknown>]];
     return data;
   };
+
+  it.each([
+    ['templates/ride.html', { converter: 'C' }],
+    ['templates/RIDE.HTML', { converter: 'C' }],
+    ['templates/ride.docx', undefined],
+    ['templates/ride.odt', undefined],
+  ])('con la plantilla %s envía las opciones %j', async (ruta, opciones) => {
+    const generatePDF = jest.fn().mockResolvedValue(Buffer.from('pdf'));
+    const service = new RideService(
+      { generatePDF } as unknown as PdfService,
+      { findTemplate: () => ruta } as unknown as TemplateService,
+      {
+        findComprobanteConDetalles: () => ({ id: 'c' }),
+        findDetallesByComprobanteId: () => [],
+        findTotalesByComprobanteId: () => [],
+        findImpuestosByComprobanteId: () => [],
+        findPagosByComprobanteId: () => [],
+        findInfoAdicionalByComprobanteId: () => [],
+        findDetallesAdicionalesByComprobanteId: () => [],
+      } as unknown as SriRepositoryService,
+      { findLogo: () => undefined } as unknown as EmisoresRepository,
+    );
+    await service.generarRide('clave');
+    expect(generatePDF.mock.calls[0]).toHaveProperty('2', opciones);
+  });
 
   const png = (ancho: number, alto: number) => {
     const buffer = Buffer.alloc(33);

@@ -775,6 +775,31 @@ describe('GuiaRemisionService — Emisión', () => {
   });
 
   // ==========================================
+  it('guarda ruta y documentos del destinatario recortados a su columna', async () => {
+    const dto = createValidDto();
+    Object.assign(dto.destinatarios[0], {
+      ruta: 'r'.repeat(299) + '😀x',
+      codEstabDestino: '0021',
+      docAduaneroUnico: 'd'.repeat(25),
+      numAutDocSustento: '1'.repeat(60),
+    });
+
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '1'.repeat(49),
+      estado: 'AUTORIZADO',
+      mensajes: [],
+    });
+    await service.emitirGuiaRemision(dto);
+
+    expect(repository.createDestinatarioGuia.mock.calls[0][0]).toMatchObject({
+      ruta: 'r'.repeat(299) + '😀',
+      cod_estab_destino: '002',
+      doc_aduanero_unico: 'd'.repeat(20),
+      num_aut_doc_sustento: '1'.repeat(49),
+    });
+  });
+
   // U-GR-15: Info adicional se persiste cuando existe
   // ==========================================
   it('U-GR-15: Info adicional se persiste cuando existe en el DTO', async () => {

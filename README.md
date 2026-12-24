@@ -79,7 +79,7 @@ La mayoría de soluciones de facturación electrónica para Ecuador son librerí
 ### Firma y Seguridad
 - 🔐 **Firma XAdES-BES** con certificado P12 — estándar oficial del SRI
 - 🔑 **Autenticación JWT** con roles (`SUPERADMIN`, `ADMIN`, `USER`)
-- 🔌 **API keys por tenant** para conectar sistemas externos sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md)
+- 🔌 **API keys por tenant** para conectar sistemas externos sin JWT. Ver la [guía de integración](./docs/integracion-api-key.md) y [docs/integraciones.md](./docs/integraciones.md)
 - 🔄 **Rotación de Refresh Tokens** — sesiones seguras
 - 🛡️ **Cifrado AES-256** para datos sensibles (passwords de certificados, tokens)
 
