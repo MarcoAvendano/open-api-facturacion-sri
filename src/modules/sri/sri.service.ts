@@ -84,7 +84,11 @@ export class SriService {
     emitir: (contexto?: ContextoEmision) => Promise<T>,
   ): Promise<T | EmisionDuplicada> {
     if (!dto.referenciaExterna) return emitir(contexto);
-    const { reserva, duplicado } = await this.referencias.reservar(tipo, dto);
+    const { reserva, duplicado } = await this.referencias.reservar(
+      tipo,
+      dto,
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true',
+    );
     if (duplicado) return duplicado;
     if (!reserva) return emitir(contexto);
     try {

@@ -40,9 +40,9 @@ describe('referencia externa', () => {
   const reservas = async () =>
     (await db.query('SELECT clave_acceso FROM referencias_externas')).rows;
   const envios = () => t.sri.enviarYAutorizar.mock.calls.length;
-  const envejecer = () =>
+  const envejecer = (horas = 1) =>
     db.query(
-      `UPDATE referencias_externas SET updated_at = now() - interval '1 hour'`,
+      `UPDATE referencias_externas SET updated_at = now() - make_interval(hours => ${horas})`,
     );
   /** Ejecuta en el worker el último trabajo encolado (o el indicado). */
   const procesar = (llamada = -1, attemptsMade = 0, attempts = 1) => {
@@ -237,7 +237,7 @@ describe('referencia externa', () => {
     expect(envios()).toBe(2);
   });
 
-  it.each(['DEVUELTA', 'RECHAZADO', 'ANULADO'])(
+  it.each(['DEVUELTA', 'NO AUTORIZADO', 'RECHAZADO', 'ANULADO'])(
     'tras %s se puede reutilizar, una sola vez',
     async (estado) => {
       t.sri.enviarYAutorizar.mockImplementationOnce(conEstado('DEVUELTA'));
@@ -364,9 +364,20 @@ describe('referencia externa', () => {
       expect(envios()).toBe(2);
     });
 
-    it('un trabajo atrasado y su relevo envían una sola vez', async () => {
+    it('un trabajo que sigue en cola no se da por abandonado', async () => {
       await t.emitir('factura', ref).expect(201);
       await envejecer();
+      await t.emitir('factura', ref).expect(409);
+      const otros = { ...ref, fechaEmision: '08/02/2026' };
+      const res = await t.emitir('factura', otros).expect(409);
+      expect(res.body.error).toBe(OTROS_DATOS);
+      await procesar();
+      expect(envios()).toBe(1);
+    });
+
+    it('un trabajo atrasado y su relevo envían una sola vez', async () => {
+      await t.emitir('factura', ref).expect(201);
+      await envejecer(48);
       await t.emitir('factura', ref).expect(201);
       await procesar(0);
       await expect(procesar(1)).resolves.toMatchObject({ duplicado: true });
@@ -375,7 +386,7 @@ describe('referencia externa', () => {
 
     it('un trabajo reemplazado por otros datos no envía', async () => {
       await t.emitir('factura', ref).expect(201);
-      await envejecer();
+      await envejecer(48);
       await t
         .emitir('factura', { ...ref, fechaEmision: '08/02/2026' })
         .expect(201);

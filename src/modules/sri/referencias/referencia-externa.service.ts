@@ -17,7 +17,7 @@ const EN_CURSO =
   'La emisión con esta referencia está en curso o su resultado es incierto';
 
 /** Con estos estados el pedido no llegó a tener comprobante: se puede repetir. */
-const REUTILIZABLES = ['DEVUELTA', 'RECHAZADO', 'ANULADO'];
+const REUTILIZABLES = ['DEVUELTA', 'NO AUTORIZADO', 'RECHAZADO', 'ANULADO'];
 
 export interface EmisionDuplicada {
   success: boolean;
@@ -72,6 +72,7 @@ export class ReferenciaExternaService {
   async reservar(
     tipoComprobante: TipoComprobante,
     pedido: PedidoEmision,
+    enCola: boolean,
   ): Promise<{
     reserva?: ReservaReferencia;
     duplicado?: EmisionDuplicada;
@@ -103,7 +104,11 @@ export class ReferenciaExternaService {
 
     // Otra petición puede liberar la fila entre el alta y la lectura
     for (;;) {
-      const id = await this.repository.insertar({ ...clave, hash });
+      const id = await this.repository.insertar({
+        ...clave,
+        hash,
+        en_cola: enCola,
+      });
       if (id) return { reserva: { id, hash } };
 
       const resultado = await this.repository.transaction(async (tx) => {
@@ -113,7 +118,7 @@ export class ReferenciaExternaService {
         const tomar = async () => {
           await this.repository.cambiar(
             actual.id,
-            { hash, clave_acceso: null },
+            { hash, clave_acceso: null, en_cola: enCola },
             tx,
           );
           return { reserva };
@@ -223,7 +228,9 @@ export class ReferenciaExternaService {
         comprobante.clave_acceso!,
         tx,
       );
-      if (['DEVUELTA', 'RECHAZADO'].includes(vigente!.estado!)) {
+      if (
+        ['DEVUELTA', 'NO AUTORIZADO', 'RECHAZADO'].includes(vigente!.estado!)
+      ) {
         await this.repository.marcarPendiente(comprobante.id, tx);
       }
     });

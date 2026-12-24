@@ -14,8 +14,12 @@ import {
 } from '../../../database/schema';
 import type { ReservaReferencia } from '../interfaces/contexto-emision';
 
-/** Sin clave de acceso, una reserva más vieja que esto quedó abandonada. */
+/**
+ * Sin clave de acceso, una reserva más vieja que esto quedó abandonada. En cola
+ * puede esperar mucho sin estarlo: el worker la libera al agotar los intentos.
+ */
 const MINUTOS_ABANDONO = 5;
+const MINUTOS_ABANDONO_EN_COLA = 24 * 60;
 
 export type ClaveReferencia = Pick<
   ReferenciasExternasInsert,
@@ -73,10 +77,11 @@ export class ReferenciasRepository {
       .where(deLaClave(clave))
       .for('update');
     if (!row) return undefined;
+    const minutos = row.en_cola ? MINUTOS_ABANDONO_EN_COLA : MINUTOS_ABANDONO;
     // Con la hora de la base, no la de esta instancia
     const [{ abandonada }] = await tx
       .select({
-        abandonada: sql<boolean>`${referencias.updated_at} < now() - make_interval(mins => ${MINUTOS_ABANDONO})`,
+        abandonada: sql<boolean>`${referencias.updated_at} < now() - make_interval(mins => ${minutos})`,
       })
       .from(referencias)
       .where(eq(referencias.id, row.id));

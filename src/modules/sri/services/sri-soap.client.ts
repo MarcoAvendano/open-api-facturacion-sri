@@ -13,6 +13,9 @@ import {
  * Rate limiting parametrizable y separado por tipo de operación.
  * Backoff exponencial real en vez de delay lineal.
  */
+/** Clave de acceso registrada (43) o en procesamiento (70): el SRI ya la tiene. */
+const YA_RECIBIDO = ['43', '70'];
+
 @Injectable()
 export class SriSoapClient {
   private readonly logger = new Logger(SriSoapClient.name);
@@ -143,8 +146,12 @@ export class SriSoapClient {
       throw ultimoError;
     }
 
-    if (!recepcion || recepcion.estado === 'DEVUELTA') {
-      const mensajes = recepcion ? this.extractMensajes(recepcion) : [];
+    const mensajes = recepcion ? this.extractMensajes(recepcion) : [];
+    // Pasa al reenviar cuando la primera respuesta se perdió: no es un rechazo
+    const yaRecibido = mensajes.some(({ identificador }) =>
+      YA_RECIBIDO.includes(String(identificador)),
+    );
+    if (!yaRecibido && (!recepcion || recepcion.estado === 'DEVUELTA')) {
       if (mensajes.length > 0) {
         this.logger.warn(
           `Comprobante DEVUELTA: ...${claveAcceso.slice(-8)} — Mensajes SRI: ${JSON.stringify(mensajes)}`,

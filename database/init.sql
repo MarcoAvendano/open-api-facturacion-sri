@@ -2099,6 +2099,7 @@ CREATE TABLE public.referencias_externas (
     referencia character varying(100) NOT NULL,
     hash character varying(64) NOT NULL,
     clave_acceso character varying(49),
+    en_cola boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT referencias_externas_pkey PRIMARY KEY (id),
