@@ -2,6 +2,8 @@
 
 Una API key permite que un sistema externo (ERP, tienda, contabilidad) use la API sin iniciar sesión ni renovar tokens.
 
+Este documento cubre la administración y las reglas de las keys. Para programar la integración, con ejemplos y todos los endpoints, ver la [Guía de integración con API key](./integracion-api-key.md).
+
 ## Uso rápido
 
 1. Un usuario con rol `ADMIN` crea la key con su JWT:
@@ -44,7 +46,7 @@ Un `SUPERADMIN` puede listar y revocar las keys de cualquier tenant en `/admin/a
 
 ## Qué puede hacer una key
 
-Opera sobre todos los emisores de su tenant y solo en estas rutas:
+Opera sobre todos los emisores de su tenant y solo en estas rutas ([lista completa](./integracion-api-key.md#endpoints-permitidos)):
 
 | Permitido                                                                   | Cerrado (403)                               |
 | --------------------------------------------------------------------------- | ------------------------------------------- |
