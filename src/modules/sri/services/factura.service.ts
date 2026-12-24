@@ -26,6 +26,7 @@ import {
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
 import { avisarResultadoSri } from '../utils/eventos-comprobante';
+import { sinRespuestaDelSri } from '../utils/sin-respuesta';
 
 @Injectable()
 export class FacturaService {
@@ -176,18 +177,7 @@ export class FacturaService {
               tipoEmision,
               xml,
               xmlFirmado,
-              {
-                success: false,
-                claveAcceso,
-                estado: 'PENDIENTE',
-                mensajes: [
-                  {
-                    identificador: 'SRI_TIMEOUT',
-                    mensaje: (error as Error).message,
-                    tipo: 'ERROR',
-                  },
-                ],
-              },
+              sinRespuestaDelSri(claveAcceso, error),
               tx,
               contexto,
             );

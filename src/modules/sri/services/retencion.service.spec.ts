@@ -793,9 +793,9 @@ describe('RetencionService — Emisión', () => {
   });
 
   // ==========================================
-  // U-RET-16: SRI timeout → relanza error
+  // U-RET-16: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-RET-16: SRI timeout → relanza error', async () => {
+  it('U-RET-16: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirRetencion(createValidDto())).rejects.toThrow(
@@ -805,6 +805,11 @@ describe('RetencionService — Emisión', () => {
     expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
       '<retencion>signed</retencion>',
       '0702202607092438363100110010010000000161245294017',
+    );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
     );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',

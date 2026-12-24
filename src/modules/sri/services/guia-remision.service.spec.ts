@@ -750,9 +750,9 @@ describe('GuiaRemisionService — Emisión', () => {
   });
 
   // ==========================================
-  // U-GR-14: SRI timeout → relanza error
+  // U-GR-14: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-GR-14: SRI timeout → relanza error', async () => {
+  it('U-GR-14: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirGuiaRemision(createValidDto())).rejects.toThrow(
@@ -762,6 +762,11 @@ describe('GuiaRemisionService — Emisión', () => {
     expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
       '<guiaRemision>signed</guiaRemision>',
       '0702202606092438363100110010010000000161245294016',
+    );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
     );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',

@@ -25,6 +25,7 @@ import {
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
 import { avisarResultadoSri } from '../utils/eventos-comprobante';
+import { sinRespuestaDelSri } from '../utils/sin-respuesta';
 
 @Injectable()
 export class NotaCreditoService {
@@ -155,10 +156,33 @@ export class NotaCreditoService {
         await this.referencias.marcarEnvio(contexto.reserva, claveAcceso);
       }
 
-      const resultado = await this.sriSoapClient.enviarYAutorizar(
-        xmlFirmado,
-        claveAcceso,
-      );
+      let resultado: SriOperationResult;
+      try {
+        resultado = await this.sriSoapClient.enviarYAutorizar(
+          xmlFirmado,
+          claveAcceso,
+        );
+      } catch (error) {
+        // El SRI no respondió: queda PENDIENTE para sincronizar o reintentar
+        if (emisor && puntoEmisionInfo) {
+          await this.persistirNotaCredito(
+            dto,
+            notaCredito,
+            emisor.id,
+            puntoEmisionInfo.punto_emision_id,
+            claveAcceso,
+            secuencial,
+            ambiente,
+            tipoEmision,
+            xml,
+            xmlFirmado,
+            sinRespuestaDelSri(claveAcceso, error),
+            contexto,
+          );
+          await this.vinculos.vincular(claveAcceso);
+        }
+        throw error;
+      }
 
       // Persistir en base de datos
       if (emisor && puntoEmisionInfo) {

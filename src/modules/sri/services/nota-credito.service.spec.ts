@@ -777,9 +777,9 @@ describe('NotaCreditoService — Emisión', () => {
   });
 
   // ==========================================
-  // U-NC-16: SRI timeout → relanza error
+  // U-NC-16: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-NC-16: SRI timeout → relanza error', async () => {
+  it('U-NC-16: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirNotaCredito(createValidDto())).rejects.toThrow(
@@ -789,6 +789,11 @@ describe('NotaCreditoService — Emisión', () => {
     expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
       '<notaCredito>signed</notaCredito>',
       '0702202604092438363100110010010000000161245294014',
+    );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
     );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',

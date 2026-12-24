@@ -33,6 +33,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Corregido
 
+- Si el SRI no responde, las notas de crédito y de débito, retenciones y guías quedan guardadas como `PENDIENTE`, igual que las facturas. Antes no quedaba registro de ellas.
 - La factura ya no rechaza un descuento igual al subtotal por errores de redondeo (por ejemplo, 29 sobre 100 × 0.29).
 - `GET /sri/comprobantes` respeta `page`: antes devolvía siempre la primera página.
 

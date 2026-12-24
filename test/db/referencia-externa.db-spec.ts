@@ -169,9 +169,42 @@ describe('referencia externa', () => {
     expect(envios()).toBe(1);
   });
 
+  it.each([
+    'factura',
+    'nota-credito',
+    'nota-debito',
+    'retencion',
+    'guia-remision',
+  ] as const)(
+    'sin respuesta del SRI, %s queda PENDIENTE y el reintento lo devuelve',
+    async (tipo) => {
+      t.sri.enviarYAutorizar.mockRejectedValue(new Error('timeout'));
+      await t.emitir(tipo, ref).expect(500);
+      const { rows } = await db.query(
+        'SELECT estado, id_referencia_externa, clave_acceso FROM comprobantes',
+      );
+      expect(rows).toEqual([
+        {
+          estado: 'PENDIENTE',
+          id_referencia_externa: ref.referenciaExterna,
+          clave_acceso: expect.stringMatching(/^\d{49}$/) as string,
+        },
+      ]);
+      const res = await t.emitir(tipo, ref).expect(200);
+      expect(res.body).toMatchObject({
+        duplicado: true,
+        success: false,
+        estado: 'PENDIENTE',
+      });
+      expect(envios()).toBe(1);
+    },
+  );
+
   it('sin respuesta del SRI y sin documento nunca se vuelve a emitir', async () => {
     t.sri.enviarYAutorizar.mockRejectedValue(new Error('timeout'));
     await t.emitir('nota-credito', ref).expect(500);
+    // Como si tampoco se hubiera podido guardar
+    await db.query('DELETE FROM comprobantes');
     await envejecer();
     const res = await t.emitir('nota-credito', ref).expect(409);
     expect(res.body).toMatchObject({
@@ -324,7 +357,10 @@ describe('referencia externa', () => {
       await t.emitir('nota-credito', ref).expect(201);
       t.sri.enviarYAutorizar.mockRejectedValueOnce(new Error('timeout'));
       await expect(procesar(-1, 0, 3)).rejects.toThrow('timeout');
-      await expect(procesar(-1, 1, 3)).rejects.toThrow(EN_CURSO);
+      await expect(procesar(-1, 1, 3)).resolves.toMatchObject({
+        duplicado: true,
+        estado: 'PENDIENTE',
+      });
       expect(envios()).toBe(2);
     });
 
