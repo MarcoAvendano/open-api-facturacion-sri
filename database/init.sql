@@ -2099,9 +2099,9 @@ CREATE TABLE public.referencias_externas (
     referencia character varying(100) NOT NULL,
     hash character varying(64) NOT NULL,
     clave_acceso character varying(49),
-    en_cola boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    en_cola boolean DEFAULT false NOT NULL,
     CONSTRAINT referencias_externas_pkey PRIMARY KEY (id),
     CONSTRAINT referencias_externas_referencia_key UNIQUE (emisor_id, ambiente, tipo_comprobante, referencia),
     CONSTRAINT referencias_externas_emisor_id_fkey FOREIGN KEY (emisor_id) REFERENCES public.emisores(id) ON DELETE CASCADE

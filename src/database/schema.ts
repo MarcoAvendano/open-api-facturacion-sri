@@ -542,13 +542,13 @@ export const referencias_externas = pgTable(
     referencia: varchar({ length: 100 }).notNull(),
     hash: varchar({ length: 64 }).notNull(),
     clave_acceso: varchar({ length: 49 }),
-    en_cola: boolean().default(false).notNull(),
     created_at: timestamp({ withTimezone: true, mode: 'date' })
       .defaultNow()
       .notNull(),
     updated_at: timestamp({ withTimezone: true, mode: 'date' })
       .defaultNow()
       .notNull(),
+    en_cola: boolean().default(false).notNull(),
   },
   (table) => [
     foreignKey({

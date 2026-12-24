@@ -431,6 +431,11 @@ describe('referencia externa', () => {
     await db.query(script);
     await db.query(script);
     expect(await esquema()).toEqual(deInit);
+
+    // Sobre la primera versión de la tabla, conservando sus filas
+    await db.query('ALTER TABLE referencias_externas DROP COLUMN en_cola');
+    await db.query(script);
+    expect(await esquema()).toEqual(deInit);
     await t.emitir('factura', ref).expect(201);
     expect(await reservas()).toHaveLength(1);
   });
