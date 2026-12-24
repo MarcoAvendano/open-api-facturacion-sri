@@ -22,8 +22,11 @@ describe('EventOwnerService', () => {
     await db.query(
       `INSERT INTO tenants (id, nombre) VALUES ('${id(1)}', 'Uno'), ('${id(2)}', 'Dos')`,
     );
-    // Una base sin actualizar aún puede repetir un RUC
-    await db.query('ALTER TABLE emisores DROP CONSTRAINT emisores_ruc_key');
+    // Una base sin actualizar aún puede repetir un RUC o el tenant
+    await db.query(
+      `ALTER TABLE emisores DROP CONSTRAINT emisores_ruc_key,
+                            DROP CONSTRAINT emisores_tenant_id_key`,
+    );
     await db.query(
       `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz) VALUES
         ('${id(1)}', '${id(1)}', '${RUC_A}', 'A', 'Quito'),

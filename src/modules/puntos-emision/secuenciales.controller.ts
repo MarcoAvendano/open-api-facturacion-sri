@@ -9,7 +9,8 @@ import {
 import { PuntosEmisionService } from './puntos-emision.service';
 import { EmisoresService } from '../emisores/emisores.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { JwtPayload } from '../auth/dto/auth.dto';
+import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { SecuencialResponseDto, UpdateSecuencialDto } from './dto';
 
 @ApiTags('Emisores - Secuenciales')
@@ -75,6 +76,7 @@ export class SecuencialesController {
   }
 
   @Patch(':emisorId/:puntoEmisionId/:tipoComprobante')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({
     summary: 'Actualizar un secuencial específico',
     description:

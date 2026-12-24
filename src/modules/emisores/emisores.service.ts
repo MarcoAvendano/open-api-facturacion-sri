@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
 import type { EmisoresUpdate } from '../../database/schema';
 import { EmisoresRepository, type EmisorPublico } from './emisores.repository';
@@ -20,6 +21,13 @@ import { EncryptionService } from '../../common/services/encryption.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 
 const EMISOR_DE_OTRO_TENANT = 'El emisor ya pertenece a otro tenant';
+const TENANT_CON_EMISOR = 'El tenant ya tiene un emisor';
+
+/** Violación del índice único indicado. */
+const esDuplicado = (
+  error: { code?: string; constraint?: string },
+  constraint: string,
+) => error.code === '23505' && error.constraint === constraint;
 
 @Injectable()
 export class EmisoresService {
@@ -247,13 +255,19 @@ export class EmisoresService {
     };
     const created = await this.repository
       .create(nuevo)
-      .catch((error: { code?: string; constraint?: string }) => {
-        // Otra petición creó el RUC después de la comprobación
-        if (error.code === '23505' && error.constraint === 'emisores_ruc_key') {
+      .catch(async (error: { code?: string; constraint?: string }) => {
+        const sinCupo = esDuplicado(error, 'emisores_tenant_id_key');
+        // Otra petición creó el RUC después de la comprobación. Si además
+        // ocupó el tenant, PostgreSQL puede informar solo esto último
+        if (
+          esDuplicado(error, 'emisores_ruc_key') ||
+          (sinCupo && (await this.findByRuc(dto.ruc)))
+        ) {
           throw new BadRequestException(
             `Ya existe un emisor con RUC ${dto.ruc}`,
           );
         }
+        if (sinCupo) throw new ConflictException(TENANT_CON_EMISOR);
         throw error;
       });
 
@@ -308,7 +322,15 @@ export class EmisoresService {
     tenantId: string,
     changes: EmisoresUpdate,
   ): Promise<void> {
-    if (await this.repository.asignarTenant(id, tenantId, changes)) return;
+    const asignado = await this.repository
+      .asignarTenant(id, tenantId, changes)
+      .catch((error: { code?: string; constraint?: string }) => {
+        if (esDuplicado(error, 'emisores_tenant_id_key')) {
+          throw new ConflictException(TENANT_CON_EMISOR);
+        }
+        throw error;
+      });
+    if (asignado) return;
 
     // No se escribió nada: se averigua por qué
     const actual = await this.findOne(id);

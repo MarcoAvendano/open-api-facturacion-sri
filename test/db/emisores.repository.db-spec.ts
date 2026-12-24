@@ -49,6 +49,10 @@ describe('EmisoresRepository', () => {
       db,
       new EmisionCacheService(createCache()),
     );
+    // Una base sin actualizar aún puede tener varios emisores por tenant
+    await db.query(
+      'ALTER TABLE emisores DROP CONSTRAINT emisores_tenant_id_key',
+    );
   });
 
   beforeEach(async () => {

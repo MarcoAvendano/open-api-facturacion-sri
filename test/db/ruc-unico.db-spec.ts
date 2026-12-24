@@ -89,7 +89,7 @@ describe('database/actualizaciones/ruc-unico.sql', () => {
        ('${id(2)}', '${B}', '1000000000001', 'B', 'Q'),
        ('${id(3)}', NULL, '2000000000001', 'C', 'Q'),
        ('${id(4)}', NULL, '2000000000001', 'D', 'Q'),
-       ('${id(5)}', '${A}', '3000000000001', 'E', 'Q')`,
+       ('${id(5)}', NULL, '3000000000001', 'E', 'Q')`,
     );
     const antes = { esquema: await esquema(), filas: await filas() };
 

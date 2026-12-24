@@ -190,6 +190,7 @@ export const emisores = pgTable(
       name: 'emisores_tenant_id_fkey',
     }).onDelete('cascade'),
     unique('emisores_ruc_key').on(table.ruc),
+    unique('emisores_tenant_id_key').on(table.tenant_id),
   ],
 );
 export type EmisoresSelect = typeof emisores.$inferSelect;

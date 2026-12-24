@@ -18,7 +18,8 @@ import {
 import { PuntosEmisionService } from './puntos-emision.service';
 import { EmisoresService } from '../emisores/emisores.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { JwtPayload } from '../auth/dto/auth.dto';
+import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
 import {
   CreatePuntoEmisionDto,
   UpdatePuntoEmisionDto,
@@ -78,6 +79,7 @@ export class PuntosEmisionController {
   }
 
   @Post(':emisorId')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({
     summary: 'Crear un nuevo punto de emisión',
     description:
@@ -101,6 +103,7 @@ export class PuntosEmisionController {
   }
 
   @Put(':emisorId/:puntoEmisionId')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({ summary: 'Actualizar un punto de emisión' })
   @ApiParam({ name: 'emisorId', description: 'UUID del emisor' })
   @ApiParam({
@@ -124,6 +127,7 @@ export class PuntosEmisionController {
   }
 
   @Delete(':emisorId/:puntoEmisionId')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({
     summary: 'Inactivar un punto de emisión (eliminación lógica)',
   })

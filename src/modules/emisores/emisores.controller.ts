@@ -27,6 +27,7 @@ import {
 } from './dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 
 @ApiTags('Emisores')
@@ -73,6 +74,7 @@ export class EmisoresController {
   }
 
   @Post()
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({ summary: 'Crear un nuevo emisor' })
   @ApiResponse({
     status: 201,
@@ -80,6 +82,8 @@ export class EmisoresController {
     type: EmisorResponseDto,
   })
   @ApiResponse({ status: 400, description: 'RUC ya existe' })
+  @ApiResponse({ status: 403, description: 'Requiere ADMIN o SUPERADMIN' })
+  @ApiResponse({ status: 409, description: 'El tenant ya tiene un emisor' })
   async create(
     @Body() dto: CreateEmisorDto,
     @CurrentUser() user: JwtPayload,
@@ -97,6 +101,7 @@ export class EmisoresController {
   }
 
   @Put(':id')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({
     summary: 'Actualizar un emisor',
     description:
@@ -111,7 +116,11 @@ export class EmisoresController {
     status: 400,
     description: 'El emisor ya pertenece a otro tenant',
   })
-  @ApiResponse({ status: 403, description: 'Sin acceso' })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin acceso, o requiere ADMIN o SUPERADMIN',
+  })
+  @ApiResponse({ status: 409, description: 'El tenant ya tiene un emisor' })
   @ApiResponse({
     status: 404,
     description: 'Emisor no encontrado, o tenant no encontrado o inactivo',
@@ -130,6 +139,7 @@ export class EmisoresController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({ summary: 'Inactivar un emisor (eliminación lógica)' })
   @ApiResponse({
     status: 200,
@@ -137,6 +147,7 @@ export class EmisoresController {
     type: EmisorResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Emisor ya está inactivo' })
+  @ApiResponse({ status: 403, description: 'Requiere ADMIN o SUPERADMIN' })
   @ApiResponse({ status: 404, description: 'Emisor no encontrado' })
   async delete(
     @Param('id', ParseUUIDPipe) id: string,

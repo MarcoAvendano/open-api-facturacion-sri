@@ -1352,6 +1352,14 @@ ALTER TABLE ONLY public.emisores
 
 
 --
+-- Name: emisores emisores_tenant_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.emisores
+    ADD CONSTRAINT emisores_tenant_id_key UNIQUE (tenant_id);
+
+
+--
 -- Name: establecimientos establecimientos_emisor_id_codigo_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1632,13 +1640,6 @@ CREATE INDEX idx_detalles_comprobante ON public.comprobante_detalles USING btree
 --
 
 CREATE INDEX idx_docs_sustento_activo ON public.catalogo_documentos_sustento USING btree (activo) WHERE (activo = true);
-
-
---
--- Name: idx_emisores_tenant; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_emisores_tenant ON public.emisores USING btree (tenant_id);
 
 
 --
