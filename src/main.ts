@@ -102,6 +102,8 @@ Los sistemas externos pueden usar una API key en \`X-API-Key\` en las rutas de f
         'Emisión y gestión de comprobantes electrónicos (Facturas, NC, ND, Retenciones, Guías)',
       )
       .addTag('Emisores', 'Gestión de empresas emisoras de documentos')
+      .addTag('Clientes', 'Clientes guardados del tenant (solo JWT)')
+      .addTag('Productos', 'Productos guardados del tenant (solo JWT)')
       .addTag(
         'Emisores - Puntos de Emisión',
         'Gestión de puntos de emisión (cajas/sucursales)',

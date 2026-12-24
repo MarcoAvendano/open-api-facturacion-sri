@@ -201,6 +201,19 @@ Invitaciones de un solo uso para crear usuarios. El token completo no se guarda.
 
 ---
 
+### `clientes` y `productos`
+
+Catálogo de cada tenant. Se dan de baja (`estado`), nunca se borran. `origen` es `PORTAL` o `API`.
+
+| Tabla | Único por | Campos |
+|-------|-----------|--------|
+| `clientes` | `tenant_id`, `tipo_identificacion`, `identificacion` | `razon_social`, `direccion`, `email`, `telefono`. Nunca tipo `07` |
+| `productos` | `tenant_id`, `codigo` | `codigo_auxiliar`, `nombre`, `precio` (sin IVA), `codigo_porcentaje_iva` |
+
+`comprobantes.receptor_id` y `comprobante_detalles.producto_id` apuntan a ellos (`ON DELETE SET NULL`). El comprobante conserva su propia copia de los datos, que es el documento legal.
+
+En bases anteriores: `database/actualizaciones/catalogo-clientes-productos.sql`.
+
 ## Diagrama ER
 
 ```mermaid

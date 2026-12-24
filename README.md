@@ -141,6 +141,7 @@ psql -U postgres -d tu_db -f database/init.sql
 #   database/actualizaciones/emisor-unico-por-tenant.sql
 #   database/actualizaciones/secuenciales-por-ambiente.sql   (con la API detenida)
 #   database/actualizaciones/logo-emisor.sql
+#   database/actualizaciones/catalogo-clientes-productos.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -327,6 +328,21 @@ POST /sri/factura/emitir
 | `DELETE` | `/emisores/:id/logo` | Quitar *(ADMIN o SUPERADMIN)* |
 
 El logo se imprime en el RIDE.
+
+### Clientes y productos
+
+Catálogo de cada tenant. Solo con JWT: las API keys reciben 403. `ADMIN` y `USER` listan, crean y editan; solo `ADMIN` da de baja y reactiva.
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/clientes`, `/productos` | Lista con `q`, `estado` (sin él, solo `ACTIVO`), `origen`, `page` y `limit` (20, máximo 100) |
+| `GET` | `/clientes/:id`, `/productos/:id` | Obtener |
+| `POST` | `/clientes`, `/productos` | Crear. 409 con `id` y `estado` si ya existe, aunque esté inactivo |
+| `PATCH` | `/clientes/:id`, `/productos/:id` | Editar; `null` borra un dato opcional. La identificación y el código no cambian |
+| `DELETE` | `/clientes/:id`, `/productos/:id` | Baja lógica |
+| `POST` | `/clientes/:id/reactivar`, `/productos/:id/reactivar` | Reactivar |
+
+Cada comprobante conserva su propia copia de los datos, que nunca cambia. Al crear un cliente o producto se vinculan los comprobantes anteriores del tenant con esa identificación o ese código, sin modificarlos.
 
 ### Catálogos SRI
 

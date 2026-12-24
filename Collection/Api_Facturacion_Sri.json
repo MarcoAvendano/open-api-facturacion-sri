@@ -2531,6 +2531,327 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "20.- Clientes y Productos",
+      "item": [
+        {
+          "name": "GET /clientes — Listar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "estado",
+                  "value": "ACTIVO",
+                  "disabled": true
+                },
+                {
+                  "key": "origen",
+                  "value": "PORTAL",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Solo con JWT. Sin estado, solo ACTIVO."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes — Crear cliente",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            },
+            "description": "409 con id y estado si ya existe.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipoIdentificacion\": \"05\",\n  \"identificacion\": \"1710034065\",\n  \"razonSocial\": \"Juan Pérez\",\n  \"email\": \"juan@ejemplo.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /clientes/{{clienteId}} — Obtener cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /clientes/{{clienteId}} — Editar cliente",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": "null borra un dato opcional.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"telefono\": \"0999999999\",\n  \"direccion\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /clientes/{{clienteId}} — Dar de baja",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes/{{clienteId}}/reactivar — Reactivar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}/reactivar",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "reactivar"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /productos — Listar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "estado",
+                  "value": "ACTIVO",
+                  "disabled": true
+                },
+                {
+                  "key": "origen",
+                  "value": "PORTAL",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Solo con JWT. Sin estado, solo ACTIVO."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /productos — Crear producto",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos"
+              ]
+            },
+            "description": "409 con id y estado si ya existe.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"SERV-001\",\n  \"nombre\": \"Servicio de consultoría\",\n  \"precio\": 100,\n  \"codigoPorcentajeIva\": \"4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /productos/{{productoId}} — Obtener producto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /productos/{{productoId}} — Editar producto",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": "null borra un dato opcional.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio\": 120,\n  \"codigoAuxiliar\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /productos/{{productoId}} — Dar de baja",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /productos/{{productoId}}/reactivar — Reactivar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}/reactivar",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}",
+                "reactivar"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "auth": {

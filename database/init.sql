@@ -2034,6 +2034,80 @@ CREATE UNIQUE INDEX invitaciones_email_pendiente_key ON public.invitaciones USIN
 COMMENT ON TABLE public.invitaciones IS 'Invitaciones de un solo uso para crear usuarios. Solo se guarda el SHA-256 del token';
 
 
+CREATE TABLE public.clientes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    tipo_identificacion character varying(2) NOT NULL,
+    identificacion character varying(20) NOT NULL,
+    razon_social character varying(300) NOT NULL,
+    direccion text,
+    email character varying(255),
+    telefono character varying(20),
+    estado character varying(10) DEFAULT 'ACTIVO' NOT NULL,
+    origen character varying(10) DEFAULT 'PORTAL' NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT clientes_pkey PRIMARY KEY (id),
+    CONSTRAINT clientes_tenant_identificacion_key UNIQUE (tenant_id, tipo_identificacion, identificacion),
+    CONSTRAINT clientes_tipo_identificacion_check CHECK (((tipo_identificacion)::text <> '07'::text)),
+    CONSTRAINT clientes_identificacion_check CHECK ((((identificacion)::text <> ''::text) AND ((identificacion)::text = btrim((identificacion)::text)))),
+    CONSTRAINT clientes_estado_check CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'INACTIVO'::character varying])::text[]))),
+    CONSTRAINT clientes_origen_check CHECK (((origen)::text = ANY ((ARRAY['PORTAL'::character varying, 'API'::character varying])::text[]))),
+    CONSTRAINT clientes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.productos (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    codigo character varying(25) NOT NULL,
+    codigo_auxiliar character varying(25),
+    nombre character varying(300) NOT NULL,
+    precio numeric(18,6) NOT NULL,
+    codigo_porcentaje_iva character varying(4),
+    estado character varying(10) DEFAULT 'ACTIVO' NOT NULL,
+    origen character varying(10) DEFAULT 'PORTAL' NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT productos_pkey PRIMARY KEY (id),
+    CONSTRAINT productos_tenant_codigo_key UNIQUE (tenant_id, codigo),
+    CONSTRAINT productos_codigo_check CHECK ((((codigo)::text <> ''::text) AND ((codigo)::text = btrim((codigo)::text)))),
+    CONSTRAINT productos_precio_check CHECK ((precio >= (0)::numeric)),
+    CONSTRAINT productos_estado_check CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'INACTIVO'::character varying])::text[]))),
+    CONSTRAINT productos_origen_check CHECK (((origen)::text = ANY ((ARRAY['PORTAL'::character varying, 'API'::character varying])::text[]))),
+    CONSTRAINT productos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE public.clientes IS 'Clientes guardados de cada tenant. El comprobante conserva su propia copia de los datos';
+
+COMMENT ON TABLE public.productos IS 'Productos guardados de cada tenant. El comprobante conserva su propia copia de los datos';
+
+ALTER TABLE ONLY public.comprobantes
+    ADD CONSTRAINT comprobantes_receptor_id_fkey FOREIGN KEY (receptor_id) REFERENCES public.clientes(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.comprobante_detalles
+    ADD CONSTRAINT comprobante_detalles_producto_id_fkey FOREIGN KEY (producto_id) REFERENCES public.productos(id) ON DELETE SET NULL;
+
+CREATE INDEX idx_comprobantes_receptor_id ON public.comprobantes USING btree (receptor_id);
+
+CREATE INDEX idx_comprobante_detalles_producto_id ON public.comprobante_detalles USING btree (producto_id);
+
+CREATE TABLE public.referencias_externas (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    emisor_id uuid NOT NULL,
+    ambiente character varying(1) NOT NULL,
+    tipo_comprobante character varying(2) NOT NULL,
+    referencia character varying(100) NOT NULL,
+    hash character varying(64) NOT NULL,
+    clave_acceso character varying(49),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT referencias_externas_pkey PRIMARY KEY (id),
+    CONSTRAINT referencias_externas_referencia_key UNIQUE (emisor_id, ambiente, tipo_comprobante, referencia),
+    CONSTRAINT referencias_externas_emisor_id_fkey FOREIGN KEY (emisor_id) REFERENCES public.emisores(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE public.referencias_externas IS 'Reserva de cada referenciaExterna: impide emitir dos veces el mismo pedido de otro sistema';
+
 --
 -- PostgreSQL database dump complete
 --

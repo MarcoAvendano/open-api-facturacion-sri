@@ -39,6 +39,9 @@ import { RealtimeModule } from './modules/realtime/realtime.module';
 import { CatalogosModule } from './modules/catalogos/catalogos.module';
 import { IntegracionesModule } from './modules/integraciones/integraciones.module';
 
+import { ClientesModule } from './modules/clientes/clientes.module';
+import { ProductosModule } from './modules/productos/productos.module';
+
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 @Module({
@@ -101,6 +104,8 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     RealtimeModule,
     CatalogosModule,
     IntegracionesModule,
+    ClientesModule,
+    ProductosModule,
   ],
   providers: [
     // API key, JWT, roles y límite de peticiones
