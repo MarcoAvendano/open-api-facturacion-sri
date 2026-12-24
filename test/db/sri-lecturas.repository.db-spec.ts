@@ -184,6 +184,47 @@ describe('SriRepositoryService: lecturas', () => {
       });
     });
 
+    it('cada página trae filas distintas, y el cursor ignora la página', async () => {
+      for (const n of [1, 2, 3, 4, 5]) await insertar(n);
+      const pagina = async (page?: number, cursor?: string) => {
+        const { data, total } = await repository.findComprobantes({
+          limit: 2,
+          page,
+          cursor,
+        });
+        // La fila de más indica que hay otra página
+        return {
+          total,
+          filas: data.slice(0, 2).map((row) => row.clave_acceso),
+          sigue: data.length > 2,
+        };
+      };
+
+      expect(await pagina(1)).toEqual({
+        total: 5,
+        filas: [clave(5), clave(4)],
+        sigue: true,
+      });
+      expect(await pagina()).toEqual(await pagina(1));
+      expect(await pagina(2)).toEqual({
+        total: 5,
+        filas: [clave(3), clave(2)],
+        sigue: true,
+      });
+      expect(await pagina(3)).toEqual({
+        total: 5,
+        filas: [clave(1)],
+        sigue: false,
+      });
+      expect(await pagina(4)).toEqual({ total: 5, filas: [], sigue: false });
+
+      const { data } = await repository.findComprobantes({ limit: 2 });
+      const cursor = Buffer.from(
+        JSON.stringify({ createdAt: data[1].created_at, id: data[1].id }),
+      ).toString('base64');
+      expect((await pagina(3, cursor)).filas).toEqual([clave(3), clave(2)]);
+    });
+
     it('filtra, y una lista vacía no filtra', async () => {
       await insertar(1);
       await insertar(2, { emisor: EMISOR_B, estado: 'AUTORIZADO' });

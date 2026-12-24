@@ -28,6 +28,10 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Un emisor por tenant:** crear o asignar un segundo emisor, activo o inactivo, responde 409 `El tenant ya tiene un emisor`.
 - **Permisos:** solo `ADMIN` y `SUPERADMIN` crean, editan o inactivan el emisor y sus puntos de emisión, cambian secuenciales y suben o eliminan certificados. `USER` conserva la lectura y la emisión.
 
+### Corregido
+
+- `GET /sri/comprobantes` respeta `page`: antes devolvía siempre la primera página.
+
 ### Seguridad
 
 - Los errores 500 de la base de datos o del sistema ya no devuelven su mensaje interno; queda solo en el log.

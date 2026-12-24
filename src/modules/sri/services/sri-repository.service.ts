@@ -778,8 +778,14 @@ export class SriRepositoryService {
       )
       .where(where)
       .orderBy(desc(comprobantes.created_at), desc(comprobantes.id))
-      // Keyset: limit + 1 para determinar si hay más páginas
-      .limit(pgRowCount(filters.limit + 1));
+      // limit + 1 para determinar si hay más páginas
+      .limit(pgRowCount(filters.limit + 1))
+      // El cursor ya marca dónde seguir
+      .offset(
+        pgRowCount(
+          filters.cursor ? 0 : ((filters.page ?? 1) - 1) * filters.limit,
+        ),
+      );
 
     return { data, total };
   }

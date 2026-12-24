@@ -852,19 +852,18 @@ export class SriService {
     let reintentados = 0;
     let errores = 0;
     let totalProcesados = 0;
-    let offset = 0;
     let hasMore = true;
 
     while (hasMore && totalProcesados < limiteGlobal) {
       const batchLimit = Math.min(BATCH_SIZE, limiteGlobal - totalProcesados);
 
-      // Obtener lote de comprobantes pendientes
+      // Siempre el primer lote: los que cambian de estado salen del filtro, y
+      // avanzar de página saltaría pendientes
       const resultado = await this.listarComprobantes({
         estados,
         rucEmisor: options.rucEmisor,
         emisorIds: options.emisorIds,
         limit: batchLimit,
-        offset,
       });
 
       // El WHERE ya filtra por estados en la query SQL, no necesitamos .filter() redundante
@@ -1034,7 +1033,6 @@ export class SriService {
       }
 
       totalProcesados += comprobantes.length;
-      offset += batchLimit;
     }
 
     this.logger.log(

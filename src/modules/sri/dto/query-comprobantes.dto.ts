@@ -2,6 +2,7 @@ import {
   IsOptional,
   IsString,
   IsEnum,
+  IsInt,
   IsNumber,
   Min,
   Max,
@@ -102,7 +103,7 @@ export class QueryComprobantesDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   page?: number = 1;
 
