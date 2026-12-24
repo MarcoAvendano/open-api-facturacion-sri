@@ -10,14 +10,26 @@ import {
   Query,
   ParseUUIDPipe,
   ForbiddenException,
+  BadRequestException,
+  Header,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiProduces,
 } from '@nestjs/swagger';
 import { EmisoresService } from './emisores.service';
+import { LOGO_MAX_BYTES } from './logo';
+import { LogoDemasiadoGrandeInterceptor } from './logo-demasiado-grande.interceptor';
 import {
   CreateEmisorDto,
   UpdateEmisorDto,
@@ -136,6 +148,102 @@ export class EmisoresController {
       throw new ForbiddenException('Solo SUPERADMIN puede asignar el tenant');
     }
     return this.emisoresService.update(id, dto);
+  }
+
+  @Get(':id/logo')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Descargar el logo del emisor' })
+  @ApiProduces('image/png', 'image/jpeg')
+  @ApiResponse({
+    status: 200,
+    description: 'Bytes de la imagen',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiResponse({ status: 403, description: 'Sin acceso al emisor' })
+  @ApiResponse({ status: 404, description: 'El emisor no tiene logo' })
+  async getLogo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<StreamableFile> {
+    await this.emisoresService.findOneSecured(id, user);
+    const { contenido, tipo } = await this.emisoresService.getLogo(id);
+    return new StreamableFile(contenido, {
+      type: tipo,
+      length: contenido.length,
+    });
+  }
+
+  @Put(':id/logo')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
+  @UseInterceptors(
+    LogoDemasiadoGrandeInterceptor,
+    FileInterceptor('logo', {
+      storage: memoryStorage(),
+      // Multer corta al alcanzar el límite, no al pasarlo
+      limits: { fileSize: LOGO_MAX_BYTES + 1 },
+    }),
+  )
+  @ApiOperation({ summary: 'Subir o reemplazar el logo del emisor' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['logo'],
+      properties: {
+        logo: {
+          type: 'string',
+          format: 'binary',
+          description: 'PNG o JPEG de hasta 1 MB',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Logo guardado',
+    type: EmisorResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Falta el archivo, no es PNG o JPEG, o supera 1 MB',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin acceso, o requiere ADMIN o SUPERADMIN',
+  })
+  @ApiResponse({ status: 404, description: 'Emisor no encontrado' })
+  async uploadLogo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() logo: Express.Multer.File | undefined,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<EmisorResponseDto> {
+    await this.emisoresService.findOneSecured(id, user);
+    if (!logo) {
+      throw new BadRequestException('No se proporcionó ningún archivo');
+    }
+    return this.emisoresService.saveLogo(id, logo.buffer);
+  }
+
+  @Delete(':id/logo')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
+  @ApiOperation({ summary: 'Quitar el logo del emisor' })
+  @ApiResponse({
+    status: 200,
+    description: 'Emisor sin logo',
+    type: EmisorResponseDto,
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin acceso, o requiere ADMIN o SUPERADMIN',
+  })
+  @ApiResponse({ status: 404, description: 'Emisor no encontrado' })
+  async deleteLogo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<EmisorResponseDto> {
+    await this.emisoresService.findOneSecured(id, user);
+    return this.emisoresService.deleteLogo(id);
   }
 
   @Delete(':id')

@@ -21,12 +21,19 @@ Almacena información de los contribuyentes emisores.
 | `obligado_contabilidad`  | BOOLEAN     | Obligado a contabilidad     |
 | `contribuyente_especial` | VARCHAR     | Nro. contribuyente especial |
 | `activo`                 | BOOLEAN     | Estado activo               |
+| `logo`                   | BYTEA       | Imagen del logo, opcional   |
+| `logo_tipo`              | VARCHAR(20) | `image/png` o `image/jpeg`  |
 
 Un RUC pertenece a un solo emisor, y un tenant tiene un solo emisor, activo o
 inactivo (`emisores_tenant_id_key`). Un emisor sin tenant no cuenta y solo es
 accesible para SUPERADMIN, que puede asignarlo una vez con `PUT /emisores/:id`
 (`tenantId`). En bases anteriores:
 `database/actualizaciones/emisor-unico-por-tenant.sql`.
+
+El logo se guarda en la base: `logo` y `logo_tipo` son ambos nulos o ambos con
+valor (`emisores_logo_check`). Se gestiona con `PUT`, `GET` y `DELETE
+/emisores/:id/logo` y se imprime en el RIDE, ajustado a 180 × 60 px sin
+deformarlo. En bases anteriores: `database/actualizaciones/logo-emisor.sql`.
 
 ---
 

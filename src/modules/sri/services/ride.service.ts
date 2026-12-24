@@ -1,4 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { EmisoresRepository } from '../../emisores/emisores.repository';
+import { ajustarLogo } from '../../emisores/logo';
 import { PdfService } from '../../pdf/pdf.service';
 import { TemplateService } from '../../template/template.service';
 import {
@@ -28,6 +30,7 @@ export class RideService {
     private readonly pdfService: PdfService,
     private readonly templateService: TemplateService,
     private readonly repository: SriRepositoryService,
+    private readonly emisoresRepository: EmisoresRepository,
   ) {}
 
   /**
@@ -70,7 +73,26 @@ export class RideService {
       RideService.RIDE_TEMPLATE_ID,
     );
 
-    return this.pdfService.generatePDF(rideData, templatePath);
+    const logo = await this.logoParaRide(comprobante.emisor_id);
+
+    return this.pdfService.generatePDF(
+      logo ? { ...rideData, logo } : rideData,
+      templatePath,
+    );
+  }
+
+  /** Sin logo, o con uno cuyas medidas no se leen, el RIDE sale sin él. */
+  private async logoParaRide(emisorId: string): Promise<AnyRecord | undefined> {
+    const fila = await this.emisoresRepository.findLogo(emisorId);
+    if (!fila?.logo || !fila.logo_tipo) return undefined;
+
+    const medidas = ajustarLogo(fila.logo, 180, 60);
+    if (!medidas) return undefined;
+
+    return {
+      src: `data:${fila.logo_tipo};base64,${fila.logo.toString('base64')}`,
+      ...medidas,
+    };
   }
 
   /**

@@ -21,6 +21,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Secuenciales por ambiente:** pruebas y producción numeran por separado. Las rutas de secuenciales y de puntos de emisión aceptan `?ambiente=1|2`; sin él usan el del emisor. Cada secuencial devuelve su `ambiente`.
 - **Factura:** `propina` opcional en `POST /sri/emitir/factura`. Se suma al total, no a la base ni al IVA.
 - **Comprobantes:** `GET /sri/comprobantes?ambiente=1|2` filtra por ambiente. Una API key solo puede pedir el suyo (403 con el otro).
+- **Logo del emisor:** `PUT`, `GET` y `DELETE /emisores/:id/logo` (PNG o JPEG de hasta 1 MB, guardado en la base). `ADMIN` lo cambia y cualquier usuario del tenant lo lee; las API keys no acceden a estas rutas. Los emisores devuelven `tieneLogo` y el RIDE imprime el logo.
 
 ### Cambiado
 
@@ -50,6 +51,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 3. Revise el `ambiente` de cada emisor: ahora decide con qué ambiente emiten los usuarios que no lo envían.
 4. **Detenga la API**, ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/secuenciales-por-ambiente.sql` y despliegue la versión nueva: la anterior no puede emitir sobre el esquema nuevo. Cada contador se copia a pruebas y a producción para no repetir números; si un ambiente debe empezar en otro valor, cámbielo con `PATCH /emisores/secuenciales/...?ambiente=`.
 5. Asigne tenant a los emisores que no lo tengan (`ruc-unico.sql` los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez y a un tenant sin emisor.
+6. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/logo-emisor.sql` antes de desplegar. Si usa su propia copia de `templates/` (volumen `HOST_TEMPLATES_PATH`), actualice `ride.html` para que el RIDE muestre el logo.
 
 ---
 

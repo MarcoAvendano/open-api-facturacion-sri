@@ -16,6 +16,7 @@ import {
   PaginatedEmisoresResponseDto,
   EmisorEstado,
 } from './dto';
+import { tipoDeLogo } from './logo';
 import * as forge from 'node-forge';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
@@ -402,6 +403,32 @@ export class EmisoresService {
     return this.findOne(id);
   }
 
+  async saveLogo(id: string, archivo: Buffer): Promise<EmisorResponseDto> {
+    const tipo = tipoDeLogo(archivo);
+    if (!tipo) {
+      throw new BadRequestException('El logo debe ser una imagen PNG o JPEG');
+    }
+    await this.repository.update(id, { logo: archivo, logo_tipo: tipo });
+
+    this.logger.log(`Logo cargado para emisor: ${id}`);
+    return this.findOne(id);
+  }
+
+  async getLogo(id: string): Promise<{ contenido: Buffer; tipo: string }> {
+    const fila = await this.repository.findLogo(id);
+    if (!fila?.logo || !fila.logo_tipo) {
+      throw new NotFoundException('El emisor no tiene logo');
+    }
+    return { contenido: fila.logo, tipo: fila.logo_tipo };
+  }
+
+  async deleteLogo(id: string): Promise<EmisorResponseDto> {
+    await this.repository.update(id, { logo: null, logo_tipo: null });
+
+    this.logger.log(`Logo eliminado para emisor: ${id}`);
+    return this.findOne(id);
+  }
+
   private extractCertificateInfo(
     p12Buffer: Buffer,
     password: string,
@@ -446,6 +473,7 @@ export class EmisoresService {
       tieneCertificado: row.tiene_certificado,
       certificadoValidoHasta: row.certificado_valido_hasta?.toISOString(),
       certificadoSujeto: row.certificado_sujeto as string | undefined,
+      tieneLogo: row.tiene_logo,
       createdAt: row.created_at?.toISOString() as string,
       updatedAt: row.updated_at?.toISOString() as string,
     };

@@ -182,6 +182,8 @@ export const emisores = pgTable(
     certificado_valido_hasta: timestamp({ withTimezone: true, mode: 'date' }),
     certificado_sujeto: text(),
     certificado_updated_at: timestamp({ withTimezone: true, mode: 'date' }),
+    logo: bytea(),
+    logo_tipo: varchar({ length: 20 }),
   },
   (table) => [
     foreignKey({

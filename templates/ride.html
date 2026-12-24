@@ -75,7 +75,8 @@
 
   <!-- HEADER: Emisor + Documento -->
   <div class="header">
-    <div class="header-left">
+    <div class="header-left">{d.logo:ifNEM:showBegin}
+      <img src="{d.logo.src}" width="{d.logo.ancho}" height="{d.logo.alto}" alt="Logo" style="display: block; margin-bottom: 4px;">{d.logo:showEnd}
       <div class="emisor-name">{d.razonSocialEmisor}</div>
       <div class="emisor-info">
         <strong>RUC:</strong> {d.rucEmisor}<br>

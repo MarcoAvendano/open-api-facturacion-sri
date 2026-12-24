@@ -487,6 +487,76 @@
             "description": "Inactiva emisor (soft delete). Valida acceso por tenant. Requiere ADMIN o SUPERADMIN."
           },
           "response": []
+        },
+        {
+          "name": "GET /emisores/:id/logo — Descargar Logo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "Bytes de la imagen. Cualquier usuario del tenant; no admite API keys. 404 si no tiene logo."
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /emisores/:id/logo — Subir Logo",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "PNG o JPEG de hasta 1 MB en el campo logo; reemplaza el anterior. Requiere ADMIN o SUPERADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /emisores/:id/logo — Quitar Logo",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "Quita el logo; se puede repetir. Requiere ADMIN o SUPERADMIN."
+          },
+          "response": []
         }
       ]
     },

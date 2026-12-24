@@ -480,7 +480,10 @@ CREATE TABLE public.emisores (
     certificado_password_encrypted text,
     certificado_valido_hasta timestamp with time zone,
     certificado_sujeto text,
-    certificado_updated_at timestamp with time zone
+    certificado_updated_at timestamp with time zone,
+    logo bytea,
+    logo_tipo character varying(20),
+    CONSTRAINT emisores_logo_check CHECK (((logo IS NULL) = (logo_tipo IS NULL)))
 );
 
 

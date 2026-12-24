@@ -140,6 +140,7 @@ psql -U postgres -d tu_db -f database/init.sql
 #   database/actualizaciones/invitaciones.sql
 #   database/actualizaciones/emisor-unico-por-tenant.sql
 #   database/actualizaciones/secuenciales-por-ambiente.sql   (con la API detenida)
+#   database/actualizaciones/logo-emisor.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -316,6 +317,16 @@ POST /sri/factura/emitir
 | `POST` | `/sri/sincronizar` | Sincronizar comprobantes pendientes |
 | `POST` | `/sri/comprobantes/:clave/reintentar` | Reintentar comprobante fallido |
 | `PATCH` | `/sri/comprobantes/:clave/anular` | Anular comprobante localmente |
+
+### Logo del emisor
+
+| Método | Endpoint | Descripción |
+| ------ | -------- | ----------- |
+| `PUT` | `/emisores/:id/logo` | Subir o reemplazar (campo `logo`, PNG o JPEG hasta 1 MB) *(ADMIN o SUPERADMIN)* |
+| `GET` | `/emisores/:id/logo` | Descargar la imagen *(usuarios del tenant; sin API key)* |
+| `DELETE` | `/emisores/:id/logo` | Quitar *(ADMIN o SUPERADMIN)* |
+
+El logo se imprime en el RIDE.
 
 ### Catálogos SRI
 
@@ -506,8 +517,8 @@ El sistema incluye seguridad JWT con tres niveles de acceso:
 | Rol | Permisos |
 |-----|----------|
 | `SUPERADMIN` | Acceso total. Crea tenants y usuarios. |
-| `ADMIN` | Gestiona su tenant: su emisor (uno solo), puntos de emisión, secuenciales, certificado, comprobantes y webhooks. |
-| `USER` | Consulta y emite comprobantes dentro de su tenant. No modifica el emisor, sus puntos de emisión, secuenciales ni certificado. |
+| `ADMIN` | Gestiona su tenant: su emisor (uno solo), puntos de emisión, secuenciales, certificado, logo, comprobantes y webhooks. |
+| `USER` | Consulta y emite comprobantes dentro de su tenant. No modifica el emisor, sus puntos de emisión, secuenciales, certificado ni logo. |
 
 ### Credenciales iniciales
 

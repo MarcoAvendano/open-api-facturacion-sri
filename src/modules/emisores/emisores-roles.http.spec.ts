@@ -29,6 +29,8 @@ const SOLO_ADMIN: [Metodo, string][] = [
   ['post', '/emisores'],
   ['put', `/emisores/${ID}`],
   ['delete', `/emisores/${ID}`],
+  ['put', `/emisores/${ID}/logo`],
+  ['delete', `/emisores/${ID}/logo`],
   ['post', `/emisores/puntos-emision/${ID}`],
   ['put', `/emisores/puntos-emision/${ID}/${ID}`],
   ['delete', `/emisores/puntos-emision/${ID}/${ID}`],
@@ -40,6 +42,7 @@ const SOLO_ADMIN: [Metodo, string][] = [
 const ABIERTAS: [Metodo, string][] = [
   ['get', '/emisores'],
   ['get', `/emisores/${ID}`],
+  ['get', `/emisores/${ID}/logo`],
   ['get', `/emisores/puntos-emision/${ID}`],
   ['get', `/emisores/puntos-emision/${ID}/${ID}`],
   ['get', `/emisores/secuenciales/${ID}`],
@@ -163,6 +166,13 @@ describe('Permisos de emisor, puntos, secuenciales y certificado (HTTP)', () => 
       const res = await pedir(metodo, ruta).set('x-rol', rol);
       expect(res.status).not.toBe(403);
     });
+  });
+
+  it('una API key no descarga el logo', async () => {
+    await pedir('get', `/emisores/${ID}/logo`)
+      .set('x-api-key', 'sk_test_x')
+      .expect(403);
+    expect(llamadas).not.toHaveBeenCalled();
   });
 
   it.each(ABIERTAS)('USER conserva %s %s', async (metodo, ruta) => {
