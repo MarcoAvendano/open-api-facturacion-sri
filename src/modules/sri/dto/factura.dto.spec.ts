@@ -258,6 +258,25 @@ describe('CreateFacturaDto — Validación', () => {
     const errors = await getErrors(dto);
     expect(errors.some((m) => m.includes('secuencial'))).toBe(true);
   });
+
+  it.each([
+    [undefined, 0],
+    [0, 0],
+    [10.5, 0],
+    [-1, 1],
+    [1.005, 1],
+    ['10', 1],
+    [null, 1],
+  ])('propina %p deja %i errores', async (propina, total) => {
+    const dto = createValidDto();
+    Object.assign(dto, { propina });
+
+    const errors = await validate(dto);
+
+    expect(errors.map((e) => e.property)).toEqual(
+      Array<string>(total).fill('propina'),
+    );
+  });
 });
 
 // ==========================================

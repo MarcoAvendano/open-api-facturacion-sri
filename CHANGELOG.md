@@ -19,6 +19,7 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Invitaciones:** en `/invitaciones` genera un enlace de un solo uso, válido por 72 horas, con el que cada persona define su contraseña. Las instalaciones existentes deben ejecutar `database/actualizaciones/invitaciones.sql` antes de desplegar.
 - **Tenants:** `GET /tenants?q=` busca por nombre, combinable con los demás filtros.
 - **Secuenciales por ambiente:** pruebas y producción numeran por separado. Las rutas de secuenciales y de puntos de emisión aceptan `?ambiente=1|2`; sin él usan el del emisor. Cada secuencial devuelve su `ambiente`.
+- **Factura:** `propina` opcional en `POST /sri/emitir/factura`. Se suma al total, no a la base ni al IVA.
 - **Comprobantes:** `GET /sri/comprobantes?ambiente=1|2` filtra por ambiente. Una API key solo puede pedir el suyo (403 con el otro).
 
 ### Cambiado

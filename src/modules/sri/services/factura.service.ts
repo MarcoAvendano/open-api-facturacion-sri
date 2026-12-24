@@ -522,6 +522,7 @@ export class FacturaService {
       totalConImpuestos,
       importeTotal,
     } = this.calculateTotales(detalles);
+    const { propina } = dto;
 
     const infoTributaria: InfoTributaria = {
       ambiente,
@@ -552,7 +553,8 @@ export class FacturaService {
       totalSinImpuestos,
       totalDescuento,
       totalConImpuestos,
-      importeTotal,
+      propina,
+      importeTotal: new Decimal(importeTotal).plus(propina ?? 0).toNumber(),
       moneda: 'DOLAR',
       pagos: dto.pagos.map((p) => ({
         formaPago: p.formaPago,

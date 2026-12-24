@@ -5,6 +5,9 @@ import {
   ValidateNested,
   Matches,
   IsEnum,
+  IsNumber,
+  Min,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -78,6 +81,18 @@ export class CreateFacturaDto {
   @ValidateNested({ each: true })
   @Type(() => PagoDto)
   pagos: PagoDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'Propina en dólares. Se suma al total de la factura, no a la base ni al IVA. Los pagos deben incluirla',
+    example: 10.5,
+    minimum: 0,
+  })
+  // No IsOptional: dejaría pasar null
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  propina?: number;
 
   @ApiPropertyOptional({
     description: 'Información adicional',

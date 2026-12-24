@@ -383,6 +383,51 @@ describe('FacturaService — Emisión', () => {
     );
   });
 
+  it('suma la propina al total, sin sumarla a la base ni al IVA', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '0702202601092438363100110010010000000161245294013',
+      estado: 'AUTORIZADO',
+      fechaAutorizacion: '2026-02-07T12:00:00Z',
+      numeroAutorizacion: '1234567890',
+      xmlAutorizado: '<factura>autorizado</factura>',
+      mensajes: [],
+    });
+    const dto = createValidDto();
+    dto.propina = 20.05;
+
+    await service.emitirFactura(dto);
+
+    const [{ infoFactura }] = xmlBuilderService.buildFactura.mock.calls[0];
+    expect(infoFactura).toMatchObject({
+      totalSinImpuestos: 200,
+      propina: 20.05,
+      importeTotal: 244.05,
+    });
+    expect(infoFactura.totalConImpuestos[0].valor).toBe(24);
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ propina: 20.05, importe_total: 244.05 }),
+      mockTx,
+    );
+  });
+
+  it('sin propina el total y el XML quedan como antes', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '0702202601092438363100110010010000000161245294013',
+      estado: 'AUTORIZADO',
+      fechaAutorizacion: '2026-02-07T12:00:00Z',
+      numeroAutorizacion: '1234567890',
+      xmlAutorizado: '<factura>autorizado</factura>',
+      mensajes: [],
+    });
+    await service.emitirFactura(createValidDto());
+
+    const [{ infoFactura }] = xmlBuilderService.buildFactura.mock.calls[0];
+    expect(infoFactura.propina).toBeUndefined();
+    expect(infoFactura.importeTotal).toBe(224);
+  });
+
   it('avisa el rechazo que el SRI informa como NO AUTORIZADO', async () => {
     const mensajes = [
       { identificador: '1', mensaje: 'Inválido', tipo: 'ERROR' },
