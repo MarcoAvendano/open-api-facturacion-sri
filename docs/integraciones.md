@@ -107,7 +107,9 @@ Un duplicado puede venir sin autorizar (`success: false`, por ejemplo `PENDIENTE
 
 La referencia vuelve a quedar libre si el envío falló antes de contactar al SRI, o si el comprobante quedó `DEVUELTA`, `NO AUTORIZADO`, `RECHAZADO` o `ANULADO`. Un comprobante cuya referencia ya pasó a otra emisión no se puede reintentar.
 
-Si el SRI no respondió y la API no llegó a guardar el comprobante (puede pasar en notas, retenciones y guías), la referencia queda en 409 de forma permanente: verifique la `claveAcceso` en el SRI antes de emitir el pedido con otra referencia.
+Si el comprobante se envió y la API no llegó a guardarlo (por ejemplo, porque se detuvo en ese momento), la referencia queda en 409 de forma permanente: verifique la `claveAcceso` en el SRI antes de emitir el pedido con otra referencia.
+
+Con emisión encolada, un trabajo que se pierde antes de enviarse deja la referencia en 409 hasta 24 horas; después se puede repetir el pedido.
 
 ## Errores
 
