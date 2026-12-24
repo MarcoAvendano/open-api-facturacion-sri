@@ -395,6 +395,7 @@ export class SriRepositoryService {
   async getNextSecuencial(
     puntoEmisionId: string,
     tipoComprobante: string,
+    ambiente: Ambiente,
     tx?: OrmTx,
   ): Promise<string> {
     const [row] = await (tx ?? this.db.orm)
@@ -402,10 +403,15 @@ export class SriRepositoryService {
       .values({
         punto_emision_id: puntoEmisionId,
         tipo_comprobante: tipoComprobante,
+        ambiente,
         ultimo_secuencial: 1,
       })
       .onConflictDoUpdate({
-        target: [secuenciales.punto_emision_id, secuenciales.tipo_comprobante],
+        target: [
+          secuenciales.punto_emision_id,
+          secuenciales.tipo_comprobante,
+          secuenciales.ambiente,
+        ],
         set: {
           ultimo_secuencial: sql`${secuenciales.ultimo_secuencial} + 1`,
           updated_at: sql`now()`,

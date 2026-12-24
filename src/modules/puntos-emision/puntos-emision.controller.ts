@@ -7,16 +7,21 @@ import {
   Body,
   Param,
   Logger,
+  Query,
+  ParseEnumPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiParam,
+  ApiQuery,
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { PuntosEmisionService } from './puntos-emision.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { ambienteDe } from '../emisores/ambiente-emisor';
+import { Ambiente } from '../sri/constants';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -42,6 +47,12 @@ export class PuntosEmisionController {
   @Get(':emisorId')
   @ApiOperation({ summary: 'Listar puntos de emisión de un emisor' })
   @ApiParam({ name: 'emisorId', description: 'UUID del emisor' })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de puntos de emisión',
@@ -50,10 +61,15 @@ export class PuntosEmisionController {
   async findAll(
     @Param('emisorId') emisorId: string,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<PuntoEmisionResponseDto[]> {
     // Validar acceso tenant antes de listar
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.findAll(emisorId);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.findAll(emisorId, ambiente ?? ambienteDe(emisor));
   }
 
   @Get(':emisorId/:puntoEmisionId')
@@ -62,6 +78,12 @@ export class PuntosEmisionController {
   @ApiParam({
     name: 'puntoEmisionId',
     description: 'UUID del punto de emisión',
+  })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
   })
   @ApiResponse({
     status: 200,
@@ -73,9 +95,18 @@ export class PuntosEmisionController {
     @Param('emisorId') emisorId: string,
     @Param('puntoEmisionId') puntoEmisionId: string,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.findOne(emisorId, puntoEmisionId);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.findOne(
+      emisorId,
+      puntoEmisionId,
+      ambiente ?? ambienteDe(emisor),
+    );
   }
 
   @Post(':emisorId')
@@ -86,6 +117,12 @@ export class PuntosEmisionController {
       'Crea un punto de emisión y su establecimiento (si no existe). Inicializa automáticamente los secuenciales para todos los tipos de comprobante.',
   })
   @ApiParam({ name: 'emisorId', description: 'UUID del emisor' })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
+  })
   @ApiResponse({
     status: 201,
     description: 'Punto de emisión creado',
@@ -97,9 +134,14 @@ export class PuntosEmisionController {
     @Param('emisorId') emisorId: string,
     @Body() dto: CreatePuntoEmisionDto,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.create(emisorId, dto);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.create(emisorId, dto, ambiente ?? ambienteDe(emisor));
   }
 
   @Put(':emisorId/:puntoEmisionId')
@@ -109,6 +151,12 @@ export class PuntosEmisionController {
   @ApiParam({
     name: 'puntoEmisionId',
     description: 'UUID del punto de emisión',
+  })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
   })
   @ApiResponse({
     status: 200,
@@ -121,9 +169,19 @@ export class PuntosEmisionController {
     @Param('puntoEmisionId') puntoEmisionId: string,
     @Body() dto: UpdatePuntoEmisionDto,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.update(emisorId, puntoEmisionId, dto);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.update(
+      emisorId,
+      puntoEmisionId,
+      dto,
+      ambiente ?? ambienteDe(emisor),
+    );
   }
 
   @Delete(':emisorId/:puntoEmisionId')
@@ -136,6 +194,12 @@ export class PuntosEmisionController {
     name: 'puntoEmisionId',
     description: 'UUID del punto de emisión',
   })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
+  })
   @ApiResponse({
     status: 200,
     description: 'Punto de emisión inactivado',
@@ -147,8 +211,17 @@ export class PuntosEmisionController {
     @Param('emisorId') emisorId: string,
     @Param('puntoEmisionId') puntoEmisionId: string,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.delete(emisorId, puntoEmisionId);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.delete(
+      emisorId,
+      puntoEmisionId,
+      ambiente ?? ambienteDe(emisor),
+    );
   }
 }

@@ -300,15 +300,24 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
       expect(sri[metodo]).not.toHaveBeenCalled();
     });
 
-    it.each(EMISIONES)('%s no cambia con JWT', async (url, metodo) => {
-      await conJwt('post', url)
-        .send({ emisor: { ruc: RUC } })
-        .expect((res) => expect(res.status).toBeLessThan(300));
-      expect(sri[metodo]).toHaveBeenLastCalledWith({ emisor: { ruc: RUC } });
-      await conJwt('post', url)
-        .send({ emisor: { ruc: RUC }, ambiente: '2' })
-        .expect((res) => expect(res.status).toBeLessThan(300));
-    });
+    it.each(EMISIONES)(
+      '%s con JWT toma el del emisor y respeta el explícito',
+      async (url, metodo) => {
+        emisores.validateRucAccess.mockResolvedValue({ ambiente: '2' });
+        for (const [pedido, ambiente] of [
+          [undefined, '2'],
+          ['1', '1'],
+        ]) {
+          await conJwt('post', url)
+            .send({ emisor: { ruc: RUC }, ambiente: pedido })
+            .expect((res) => expect(res.status).toBeLessThan(300));
+          expect(sri[metodo]).toHaveBeenLastCalledWith({
+            emisor: { ruc: RUC },
+            ambiente,
+          });
+        }
+      },
+    );
   });
 
   describe('rutas con clave de acceso', () => {

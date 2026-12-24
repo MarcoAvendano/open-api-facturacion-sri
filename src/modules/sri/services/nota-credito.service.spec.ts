@@ -305,7 +305,10 @@ describe('NotaCreditoService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirNotaCredito(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirNotaCredito(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -333,9 +336,10 @@ describe('NotaCreditoService — Emisión', () => {
       'emit',
     ]);
     expectWritesOnTx();
-    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
+    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 3)).toEqual([
       'pe-uuid-1',
       '04',
+      Ambiente.PRODUCCION,
     ]);
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000016' }),

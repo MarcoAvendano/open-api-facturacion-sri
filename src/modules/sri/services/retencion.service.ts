@@ -89,6 +89,7 @@ export class RetencionService {
         const nextSecuencial = await this.repository.getNextSecuencial(
           puntoEmisionInfo.punto_emision_id,
           TipoComprobante.COMPROBANTE_RETENCION,
+          ambiente,
         );
         secuencial = nextSecuencial;
         this.logger.log(`Secuencial RET auto-generado: ${secuencial}`);

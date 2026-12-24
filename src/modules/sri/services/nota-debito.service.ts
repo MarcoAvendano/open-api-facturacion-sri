@@ -101,6 +101,7 @@ export class NotaDebitoService {
         const nextSecuencial = await this.repository.getNextSecuencial(
           puntoEmisionInfo.punto_emision_id,
           TipoComprobante.NOTA_DEBITO,
+          ambiente,
         );
         secuencial = nextSecuencial;
         this.logger.log(`Secuencial ND auto-generado: ${secuencial}`);

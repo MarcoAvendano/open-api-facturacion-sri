@@ -89,6 +89,7 @@ export class NotaCreditoService {
         const nextSecuencial = await this.repository.getNextSecuencial(
           puntoEmisionInfo.punto_emision_id,
           TipoComprobante.NOTA_CREDITO,
+          ambiente,
         );
         secuencial = nextSecuencial;
         this.logger.log(`Secuencial NC auto-generado: ${secuencial}`);

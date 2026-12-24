@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PuntosEmisionService } from './puntos-emision.service';
 import { PuntosEmisionRepository } from './puntos-emision.repository';
-import { TipoComprobante } from '../sri/constants';
+import { Ambiente, TipoComprobante } from '../sri/constants';
 import {
   CreatePuntoEmisionDto,
   UpdatePuntoEmisionDto,
@@ -34,6 +34,7 @@ describe('PuntosEmisionService', () => {
     punto_emision_id: 'pe-uuid-1',
     tipo_comprobante: '01',
     ultimo_secuencial: 5,
+    ambiente: Ambiente.PRUEBAS,
     updated_at: new Date('2026-01-01'),
   };
 
@@ -83,20 +84,23 @@ describe('PuntosEmisionService', () => {
         secuencial('04', 2),
       ]);
 
-      const result = await service.findAll('emisor-uuid-1');
+      const result = await service.findAll('emisor-uuid-1', Ambiente.PRUEBAS);
 
       expect(result).toHaveLength(1);
       expect(result[0].establecimiento).toBe('001');
       expect(result[0].puntoEmision).toBe('001');
       expect(result[0].secuenciales).toEqual({ '01': 5, '04': 2 });
       expect(repository.findManyByEmisor).toHaveBeenCalledWith('emisor-uuid-1');
-      expect(repository.findSecuenciales).toHaveBeenCalledWith('pe-uuid-1');
+      expect(repository.findSecuenciales).toHaveBeenCalledWith(
+        'pe-uuid-1',
+        Ambiente.PRUEBAS,
+      );
     });
 
     it('debe retornar array vacío si el emisor no tiene puntos', async () => {
       repository.findManyByEmisor.mockResolvedValueOnce([]);
 
-      const result = await service.findAll('emisor-uuid-1');
+      const result = await service.findAll('emisor-uuid-1', Ambiente.PRUEBAS);
 
       expect(result).toEqual([]);
     });
@@ -108,7 +112,11 @@ describe('PuntosEmisionService', () => {
     it('debe retornar un punto de emisión específico', async () => {
       repository.findOne.mockResolvedValueOnce(mockPuntoRow);
 
-      const result = await service.findOne('emisor-uuid-1', 'pe-uuid-1');
+      const result = await service.findOne(
+        'emisor-uuid-1',
+        'pe-uuid-1',
+        Ambiente.PRUEBAS,
+      );
 
       expect(result.id).toBe('pe-uuid-1');
       expect(result.secuenciales).toEqual({ '01': 5 });
@@ -122,7 +130,7 @@ describe('PuntosEmisionService', () => {
       repository.findOne.mockResolvedValueOnce(undefined);
 
       await expect(
-        service.findOne('emisor-uuid-1', 'non-existent'),
+        service.findOne('emisor-uuid-1', 'non-existent', Ambiente.PRUEBAS),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -149,7 +157,11 @@ describe('PuntosEmisionService', () => {
     });
 
     it('debe crear punto de emisión con establecimiento y secuenciales existentes', async () => {
-      const result = await service.create('emisor-uuid-1', createDto);
+      const result = await service.create(
+        'emisor-uuid-1',
+        createDto,
+        Ambiente.PRUEBAS,
+      );
 
       expect(result.id).toBe('pe-uuid-1');
       expect(repository.existsByCodigo).toHaveBeenCalledWith(
@@ -174,11 +186,15 @@ describe('PuntosEmisionService', () => {
     });
 
     it('debe enviar null si faltan dirección y descripción', async () => {
-      await service.create('emisor-uuid-1', {
-        establecimiento: '001',
-        puntoEmision: '001',
-        direccionEstablecimiento: '',
-      });
+      await service.create(
+        'emisor-uuid-1',
+        {
+          establecimiento: '001',
+          puntoEmision: '001',
+          direccionEstablecimiento: '',
+        },
+        Ambiente.PRUEBAS,
+      );
 
       expect(repository.createConSecuenciales).toHaveBeenCalledWith(
         expect.objectContaining({ direccion: null, descripcion: null }),
@@ -191,10 +207,14 @@ describe('PuntosEmisionService', () => {
         repository.establecimientoExists.mockResolvedValueOnce(false);
 
         await expect(
-          service.create('emisor-uuid-1', {
-            ...createDto,
-            direccionEstablecimiento,
-          }),
+          service.create(
+            'emisor-uuid-1',
+            {
+              ...createDto,
+              direccionEstablecimiento,
+            },
+            Ambiente.PRUEBAS,
+          ),
         ).rejects.toThrow(
           new BadRequestException(
             'La dirección es obligatoria para crear el establecimiento 001',
@@ -205,10 +225,14 @@ describe('PuntosEmisionService', () => {
     );
 
     it('debe aceptar que falte la dirección si el establecimiento ya existe', async () => {
-      await service.create('emisor-uuid-1', {
-        ...createDto,
-        direccionEstablecimiento: undefined,
-      });
+      await service.create(
+        'emisor-uuid-1',
+        {
+          ...createDto,
+          direccionEstablecimiento: undefined,
+        },
+        Ambiente.PRUEBAS,
+      );
 
       expect(repository.createConSecuenciales).toHaveBeenCalledWith(
         expect.objectContaining({ direccion: null }),
@@ -216,10 +240,14 @@ describe('PuntosEmisionService', () => {
     });
 
     it('debe guardar la dirección sin espacios alrededor', async () => {
-      await service.create('emisor-uuid-1', {
-        ...createDto,
-        direccionEstablecimiento: '  Quito ',
-      });
+      await service.create(
+        'emisor-uuid-1',
+        {
+          ...createDto,
+          direccionEstablecimiento: '  Quito ',
+        },
+        Ambiente.PRUEBAS,
+      );
 
       expect(repository.createConSecuenciales).toHaveBeenCalledWith(
         expect.objectContaining({ direccion: 'Quito' }),
@@ -229,18 +257,18 @@ describe('PuntosEmisionService', () => {
     it('debe lanzar NotFoundException si el emisor no existe', async () => {
       repository.emisorExists.mockResolvedValueOnce(false);
 
-      await expect(service.create('non-existent', createDto)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.create('non-existent', createDto, Ambiente.PRUEBAS),
+      ).rejects.toThrow(NotFoundException);
       expect(repository.createConSecuenciales).not.toHaveBeenCalled();
     });
 
     it('debe lanzar ConflictException si el punto ya existe', async () => {
       repository.existsByCodigo.mockResolvedValueOnce(true);
 
-      await expect(service.create('emisor-uuid-1', createDto)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.create('emisor-uuid-1', createDto, Ambiente.PRUEBAS),
+      ).rejects.toThrow(ConflictException);
       expect(repository.createConSecuenciales).not.toHaveBeenCalled();
     });
   });
@@ -261,6 +289,7 @@ describe('PuntosEmisionService', () => {
         'emisor-uuid-1',
         'pe-uuid-1',
         updateDto,
+        Ambiente.PRUEBAS,
       );
 
       expect(result.id).toBe('pe-uuid-1');
@@ -277,9 +306,14 @@ describe('PuntosEmisionService', () => {
     it('debe actualizar solo descripción si no hay direccionEstablecimiento ni estado', async () => {
       repository.findOne.mockResolvedValue(mockPuntoRow);
 
-      const result = await service.update('emisor-uuid-1', 'pe-uuid-1', {
-        descripcion: 'Nueva desc',
-      });
+      const result = await service.update(
+        'emisor-uuid-1',
+        'pe-uuid-1',
+        {
+          descripcion: 'Nueva desc',
+        },
+        Ambiente.PRUEBAS,
+      );
 
       expect(result.id).toBe('pe-uuid-1');
       expect(repository.updateDireccion).not.toHaveBeenCalled();
@@ -291,7 +325,7 @@ describe('PuntosEmisionService', () => {
     it('no debe escribir nada si no hay cambios', async () => {
       repository.findOne.mockResolvedValue(mockPuntoRow);
 
-      await service.update('emisor-uuid-1', 'pe-uuid-1', {});
+      await service.update('emisor-uuid-1', 'pe-uuid-1', {}, Ambiente.PRUEBAS);
 
       expect(repository.updateDireccion).not.toHaveBeenCalled();
       expect(repository.update).not.toHaveBeenCalled();
@@ -301,9 +335,14 @@ describe('PuntosEmisionService', () => {
       repository.findOne.mockResolvedValueOnce(undefined);
 
       await expect(
-        service.update('emisor-uuid-1', 'non-existent', {
-          descripcion: 'test',
-        }),
+        service.update(
+          'emisor-uuid-1',
+          'non-existent',
+          {
+            descripcion: 'test',
+          },
+          Ambiente.PRUEBAS,
+        ),
       ).rejects.toThrow(NotFoundException);
       expect(repository.update).not.toHaveBeenCalled();
     });
@@ -317,7 +356,11 @@ describe('PuntosEmisionService', () => {
         .mockResolvedValueOnce(mockPuntoRow)
         .mockResolvedValueOnce({ ...mockPuntoRow, estado: 'INACTIVO' });
 
-      const result = await service.delete('emisor-uuid-1', 'pe-uuid-1');
+      const result = await service.delete(
+        'emisor-uuid-1',
+        'pe-uuid-1',
+        Ambiente.PRUEBAS,
+      );
 
       expect(result.estado).toBe('INACTIVO');
       expect(repository.update).toHaveBeenCalledWith('pe-uuid-1', {
@@ -332,7 +375,7 @@ describe('PuntosEmisionService', () => {
       });
 
       await expect(
-        service.delete('emisor-uuid-1', 'pe-uuid-1'),
+        service.delete('emisor-uuid-1', 'pe-uuid-1', Ambiente.PRUEBAS),
       ).rejects.toThrow(BadRequestException);
       expect(repository.update).not.toHaveBeenCalled();
     });
@@ -349,7 +392,10 @@ describe('PuntosEmisionService', () => {
         { ...secuencial('04', 2), ...conPunto },
       ]);
 
-      const result = await service.getAllSecuencialesByEmisor('emisor-uuid-1');
+      const result = await service.getAllSecuencialesByEmisor(
+        'emisor-uuid-1',
+        Ambiente.PRUEBAS,
+      );
 
       expect(result).toHaveLength(2);
       expect(result[0].tipoComprobante).toBe('01');
@@ -363,7 +409,10 @@ describe('PuntosEmisionService', () => {
         { ...secuencial('99', 0), ...conPunto },
       ]);
 
-      const result = await service.getAllSecuencialesByEmisor('emisor-uuid-1');
+      const result = await service.getAllSecuencialesByEmisor(
+        'emisor-uuid-1',
+        Ambiente.PRUEBAS,
+      );
 
       expect(result[0].tipoDescripcion).toBe('Desconocido');
     });
@@ -382,6 +431,7 @@ describe('PuntosEmisionService', () => {
       const result = await service.getSecuenciales(
         'emisor-uuid-1',
         'pe-uuid-1',
+        Ambiente.PRUEBAS,
       );
 
       expect(result).toHaveLength(2);
@@ -394,7 +444,11 @@ describe('PuntosEmisionService', () => {
       repository.findOne.mockResolvedValueOnce(undefined);
 
       await expect(
-        service.getSecuenciales('emisor-uuid-1', 'non-existent'),
+        service.getSecuenciales(
+          'emisor-uuid-1',
+          'non-existent',
+          Ambiente.PRUEBAS,
+        ),
       ).rejects.toThrow(NotFoundException);
       expect(repository.findSecuenciales).not.toHaveBeenCalled();
     });
@@ -417,6 +471,7 @@ describe('PuntosEmisionService', () => {
         'pe-uuid-1',
         '01',
         updateDto,
+        Ambiente.PRUEBAS,
       );
 
       expect(result.ultimoSecuencial).toBe(100);
@@ -425,21 +480,34 @@ describe('PuntosEmisionService', () => {
         'pe-uuid-1',
         '01',
         100,
+        Ambiente.PRUEBAS,
       );
     });
 
     it('debe lanzar BadRequestException si el tipo de comprobante es inválido', async () => {
       await expect(
-        service.updateSecuencial('emisor-uuid-1', 'pe-uuid-1', '99', updateDto),
+        service.updateSecuencial(
+          'emisor-uuid-1',
+          'pe-uuid-1',
+          '99',
+          updateDto,
+          Ambiente.PRUEBAS,
+        ),
       ).rejects.toThrow(BadRequestException);
       expect(repository.updateSecuencial).not.toHaveBeenCalled();
     });
 
     it('debe lanzar BadRequestException si el secuencial es negativo', async () => {
       await expect(
-        service.updateSecuencial('emisor-uuid-1', 'pe-uuid-1', '01', {
-          ultimoSecuencial: -1,
-        }),
+        service.updateSecuencial(
+          'emisor-uuid-1',
+          'pe-uuid-1',
+          '01',
+          {
+            ultimoSecuencial: -1,
+          },
+          Ambiente.PRUEBAS,
+        ),
       ).rejects.toThrow(BadRequestException);
       expect(repository.updateSecuencial).not.toHaveBeenCalled();
     });
@@ -448,7 +516,13 @@ describe('PuntosEmisionService', () => {
       repository.updateSecuencial.mockResolvedValueOnce(undefined);
 
       await expect(
-        service.updateSecuencial('emisor-uuid-1', 'pe-uuid-1', '07', updateDto),
+        service.updateSecuencial(
+          'emisor-uuid-1',
+          'pe-uuid-1',
+          '07',
+          updateDto,
+          Ambiente.PRUEBAS,
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -460,7 +534,7 @@ describe('PuntosEmisionService', () => {
       repository.findManyByEmisor.mockResolvedValueOnce([mockPuntoRow]);
       repository.findSecuenciales.mockResolvedValueOnce([]);
 
-      const result = await service.findAll('emisor-uuid-1');
+      const result = await service.findAll('emisor-uuid-1', Ambiente.PRUEBAS);
 
       expect(result[0].secuenciales).toEqual({});
     });

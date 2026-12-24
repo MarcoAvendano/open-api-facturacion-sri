@@ -106,7 +106,7 @@ describe('SriController — Emisión Factura', () => {
         {
           provide: EmisoresService,
           useValue: {
-            validateRucAccess: jest.fn().mockResolvedValue(undefined),
+            validateRucAccess: jest.fn().mockResolvedValue({}),
             findByTenantId: jest.fn(),
           },
         },

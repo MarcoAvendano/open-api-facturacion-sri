@@ -90,6 +90,7 @@ export class GuiaRemisionService {
         const nextSecuencial = await this.repository.getNextSecuencial(
           puntoEmisionInfo.punto_emision_id,
           TipoComprobante.GUIA_REMISION,
+          ambiente,
         );
         secuencial = nextSecuencial;
         this.logger.log(`Secuencial GR auto-generado: ${secuencial}`);

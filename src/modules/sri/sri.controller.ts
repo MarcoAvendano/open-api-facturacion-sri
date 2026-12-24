@@ -32,6 +32,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { ambienteDe } from '../emisores/ambiente-emisor';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
@@ -104,15 +105,20 @@ export class SriController {
     );
   }
 
-  /** Con API key, el comprobante se emite en el ambiente de la key. */
+  /**
+   * Sin `ambiente`, el comprobante se emite en el de la API key o, sin key, en
+   * el del emisor. Una API key no puede pedir otro.
+   */
   private async validateEmisionAccess(
     dto: { emisor: { ruc: string }; ambiente?: Ambiente },
     user: JwtPayload,
   ): Promise<void> {
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
-    if (!user.apiKey) return;
-    dto.ambiente ||= user.apiKey.ambiente;
-    if (dto.ambiente !== user.apiKey.ambiente) {
+    const emisor = await this.emisoresService.validateRucAccess(
+      dto.emisor.ruc,
+      user,
+    );
+    dto.ambiente ||= user.apiKey?.ambiente ?? ambienteDe(emisor);
+    if (user.apiKey && dto.ambiente !== user.apiKey.ambiente) {
       throw new ForbiddenException(
         'La API key no tiene acceso a este ambiente',
       );
@@ -418,7 +424,7 @@ export class SriController {
     if (user.rol !== UserRole.SUPERADMIN) {
       throw new ForbiddenException('Solo SUPERADMIN puede usar este endpoint');
     }
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.generarFacturaFirmadaDebug(dto);
   }
 

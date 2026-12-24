@@ -33,6 +33,7 @@ describe('SecuencialesController', () => {
     id: 'sec-uuid-1',
     puntoEmisionId: 'pe-uuid-1',
     tipoComprobante: '01',
+    ambiente: '1' as never,
     tipoDescripcion: 'Factura',
     ultimoSecuencial: 5,
     proximoSecuencial: 6,
@@ -93,6 +94,7 @@ describe('SecuencialesController', () => {
       );
       expect(service.getAllSecuencialesByEmisor).toHaveBeenCalledWith(
         'emisor-uuid-1',
+        '1',
       );
       expect(result).toHaveLength(1);
       expect(result[0].establecimiento).toBe('001');
@@ -130,6 +132,7 @@ describe('SecuencialesController', () => {
       expect(service.getSecuenciales).toHaveBeenCalledWith(
         'emisor-uuid-1',
         'pe-uuid-1',
+        '1',
       );
       expect(result).toHaveLength(1);
       expect(result[0].tipoComprobante).toBe('01');
@@ -181,6 +184,7 @@ describe('SecuencialesController', () => {
         'pe-uuid-1',
         '01',
         updateDto,
+        '1',
       );
       expect(result.ultimoSecuencial).toBe(100);
     });

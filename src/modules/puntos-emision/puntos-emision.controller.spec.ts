@@ -90,7 +90,7 @@ describe('PuntosEmisionController', () => {
         'emisor-uuid-1',
         tenantUser,
       );
-      expect(service.findAll).toHaveBeenCalledWith('emisor-uuid-1');
+      expect(service.findAll).toHaveBeenCalledWith('emisor-uuid-1', '1');
       expect(result).toHaveLength(1);
     });
 
@@ -126,6 +126,7 @@ describe('PuntosEmisionController', () => {
       expect(service.findOne).toHaveBeenCalledWith(
         'emisor-uuid-1',
         'pe-uuid-1',
+        '1',
       );
       expect(result.id).toBe('pe-uuid-1');
     });
@@ -166,7 +167,11 @@ describe('PuntosEmisionController', () => {
         'emisor-uuid-1',
         tenantUser,
       );
-      expect(service.create).toHaveBeenCalledWith('emisor-uuid-1', createDto);
+      expect(service.create).toHaveBeenCalledWith(
+        'emisor-uuid-1',
+        createDto,
+        '1',
+      );
       expect(result.id).toBe('pe-uuid-1');
     });
 
@@ -223,6 +228,7 @@ describe('PuntosEmisionController', () => {
         'emisor-uuid-1',
         'pe-uuid-1',
         updateDto,
+        '1',
       );
       expect(result.descripcion).toBe('Caja Actualizada');
     });
@@ -264,7 +270,11 @@ describe('PuntosEmisionController', () => {
         'emisor-uuid-1',
         tenantUser,
       );
-      expect(service.delete).toHaveBeenCalledWith('emisor-uuid-1', 'pe-uuid-1');
+      expect(service.delete).toHaveBeenCalledWith(
+        'emisor-uuid-1',
+        'pe-uuid-1',
+        '1',
+      );
       expect(result.estado).toBe('INACTIVO');
     });
 

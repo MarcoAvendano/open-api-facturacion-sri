@@ -682,7 +682,9 @@ CREATE TABLE public.secuenciales (
     punto_emision_id uuid NOT NULL,
     tipo_comprobante character varying(2) NOT NULL,
     ultimo_secuencial integer DEFAULT 0,
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    ambiente character varying(1) NOT NULL,
+    CONSTRAINT secuenciales_ambiente_check CHECK (((ambiente)::text = ANY ((ARRAY['1'::character varying, '2'::character varying])::text[])))
 );
 
 
@@ -690,7 +692,7 @@ CREATE TABLE public.secuenciales (
 -- Name: TABLE secuenciales; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.secuenciales IS 'Control de secuenciales por punto de emisión y tipo de comprobante';
+COMMENT ON TABLE public.secuenciales IS 'Control de secuenciales por punto de emisión, tipo de comprobante y ambiente';
 
 
 --
@@ -1432,11 +1434,11 @@ ALTER TABLE ONLY public.secuenciales
 
 
 --
--- Name: secuenciales secuenciales_punto_emision_id_tipo_comprobante_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: secuenciales secuenciales_punto_tipo_ambiente_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.secuenciales
-    ADD CONSTRAINT secuenciales_punto_emision_id_tipo_comprobante_key UNIQUE (punto_emision_id, tipo_comprobante);
+    ADD CONSTRAINT secuenciales_punto_tipo_ambiente_key UNIQUE (punto_emision_id, tipo_comprobante, ambiente);
 
 
 --

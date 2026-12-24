@@ -1,6 +1,7 @@
 import { createCache } from 'cache-manager';
 import { EmisionCacheService } from '../../src/common/cache/emision-cache.service';
 import { PuntosEmisionRepository } from '../../src/modules/puntos-emision/puntos-emision.repository';
+import { Ambiente } from '../../src/modules/sri/constants';
 import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
@@ -71,10 +72,9 @@ describe('PuntosEmisionRepository', () => {
       created_at: expect.any(Date) as Date,
     });
     expect(
-      (await repository.findSecuenciales(creado.id)).map((row) => [
-        row.tipo_comprobante,
-        row.ultimo_secuencial,
-      ]),
+      (await repository.findSecuenciales(creado.id, Ambiente.PRUEBAS)).map(
+        (row) => [row.tipo_comprobante, row.ultimo_secuencial],
+      ),
     ).toEqual([
       ['01', 0],
       ['04', 0],
@@ -126,7 +126,7 @@ describe('PuntosEmisionRepository', () => {
     expect(await contar()).toEqual({
       establecimientos: 1,
       puntos: 1,
-      secuenciales: 2,
+      secuenciales: 4,
     });
   });
 
@@ -134,7 +134,9 @@ describe('PuntosEmisionRepository', () => {
     const { id: punto } = await crear();
     expect(await repository.findOne(EMISOR_B, punto)).toBeUndefined();
     expect(await repository.findManyByEmisor(EMISOR_B)).toEqual([]);
-    expect(await repository.findSecuencialesByEmisor(EMISOR_B)).toEqual([]);
+    expect(
+      await repository.findSecuencialesByEmisor(EMISOR_B, Ambiente.PRUEBAS),
+    ).toEqual([]);
     expect(await repository.existsByCodigo(EMISOR_A, '001', '001')).toBe(true);
     expect(await repository.existsByCodigo(EMISOR_B, '001', '001')).toBe(false);
     expect(await repository.existsByCodigo(EMISOR_A, '001', '002')).toBe(false);
@@ -155,7 +157,10 @@ describe('PuntosEmisionRepository', () => {
     expect(
       puntos.map((p) => `${p.establecimiento}-${p.punto_emision}`),
     ).toEqual(['001-001', '001-002', '002-001']);
-    const secuenciales = await repository.findSecuencialesByEmisor(EMISOR_A);
+    const secuenciales = await repository.findSecuencialesByEmisor(
+      EMISOR_A,
+      Ambiente.PRUEBAS,
+    );
     expect(
       secuenciales.map(
         (s) => `${s.establecimiento}-${s.punto_emision}-${s.tipo_comprobante}`,
@@ -179,7 +184,12 @@ describe('PuntosEmisionRepository', () => {
       descripcion: undefined,
     });
     await repository.updateDireccion(uno, 'Cuenca');
-    const secuencial = await repository.updateSecuencial(uno, '01', 7);
+    const secuencial = await repository.updateSecuencial(
+      uno,
+      '01',
+      7,
+      Ambiente.PRUEBAS,
+    );
 
     expect(secuencial).toMatchObject({
       punto_emision_id: uno,
@@ -196,13 +206,15 @@ describe('PuntosEmisionRepository', () => {
       direccion: 'Quito',
     });
     expect(
-      (await repository.findSecuencialesByEmisor(EMISOR_A)).map(
-        (row) => row.ultimo_secuencial,
-      ),
+      (
+        await repository.findSecuencialesByEmisor(EMISOR_A, Ambiente.PRUEBAS)
+      ).map((row) => row.ultimo_secuencial),
     ).toEqual([7, 0, 0, 0]);
-    expect(await repository.updateSecuencial(uno, '07', 1)).toBeUndefined();
+    expect(
+      await repository.updateSecuencial(uno, '07', 1, Ambiente.PRUEBAS),
+    ).toBeUndefined();
     await expect(
-      repository.updateSecuencial(uno, '01', 1.5),
+      repository.updateSecuencial(uno, '01', 1.5, Ambiente.PRUEBAS),
     ).rejects.toMatchObject({ code: '22P02' });
   });
 });

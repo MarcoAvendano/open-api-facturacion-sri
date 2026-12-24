@@ -146,9 +146,9 @@ export class DestinatarioDto {
  */
 export class CreateGuiaRemisionDto {
   @ApiPropertyOptional({
-    description: 'Ambiente de emisión',
+    description:
+      'Ambiente SRI: 1 pruebas, 2 producción. Por defecto, el de la API key o, sin key, el del emisor',
     enum: Ambiente,
-    default: Ambiente.PRUEBAS,
   })
   @IsOptional()
   @IsEnum(Ambiente)

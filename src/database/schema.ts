@@ -320,6 +320,7 @@ export const secuenciales = pgTable(
     tipo_comprobante: varchar({ length: 2 }).notNull(),
     ultimo_secuencial: integer().default(0),
     updated_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
+    ambiente: varchar({ length: 1 }).$type<Ambiente>().notNull(),
   },
   (table) => [
     foreignKey({
@@ -327,9 +328,10 @@ export const secuenciales = pgTable(
       foreignColumns: [puntos_emision.id],
       name: 'secuenciales_punto_emision_id_fkey',
     }).onDelete('cascade'),
-    unique('secuenciales_punto_emision_id_tipo_comprobante_key').on(
+    unique('secuenciales_punto_tipo_ambiente_key').on(
       table.punto_emision_id,
       table.tipo_comprobante,
+      table.ambiente,
     ),
   ],
 );

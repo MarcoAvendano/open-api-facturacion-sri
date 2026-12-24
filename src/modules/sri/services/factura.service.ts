@@ -97,6 +97,7 @@ export class FacturaService {
           return this.repository.getNextSecuencial(
             puntoEmisionInfo.punto_emision_id,
             TipoComprobante.FACTURA,
+            ambiente,
             tx,
           );
         });

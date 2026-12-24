@@ -310,7 +310,10 @@ describe('FacturaService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirFactura(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirFactura(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -345,6 +348,7 @@ describe('FacturaService — Emisión', () => {
     expect(repository.getNextSecuencial).toHaveBeenCalledWith(
       'pe-uuid-1',
       '01',
+      Ambiente.PRODUCCION,
       mockTx,
     );
     expect(claveAccesoService.generate).toHaveBeenCalledWith(

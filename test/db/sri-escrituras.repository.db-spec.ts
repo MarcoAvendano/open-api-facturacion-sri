@@ -4,6 +4,7 @@ import {
   SriRepositoryService,
   type ComprobanteNuevo,
 } from '../../src/modules/sri/services/sri-repository.service';
+import { Ambiente } from '../../src/modules/sri/constants';
 import { connectTestDatabase, type TestDatabase } from './connect';
 
 const id = (n: number) =>
@@ -64,18 +65,24 @@ describe('SriRepositoryService: escrituras', () => {
 
   describe('getNextSecuencial', () => {
     it('empieza en 1, con nueve dígitos, y avanza de uno en uno', async () => {
-      expect(await repository.getNextSecuencial(PUNTO, '01')).toBe('000000001');
-      expect(await repository.getNextSecuencial(PUNTO, '01')).toBe('000000002');
-      expect(await repository.getNextSecuencial(PUNTO, '04')).toBe('000000001');
+      expect(
+        await repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS),
+      ).toBe('000000001');
+      expect(
+        await repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS),
+      ).toBe('000000002');
+      expect(
+        await repository.getNextSecuencial(PUNTO, '04', Ambiente.PRUEBAS),
+      ).toBe('000000001');
     });
 
     it('en concurrencia, con y sin transacción, da únicos y consecutivos', async () => {
       const dados = await Promise.all(
         Array.from({ length: 60 }, (_, i) =>
           i % 2
-            ? repository.getNextSecuencial(PUNTO, '01')
+            ? repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS)
             : repository.executeInTransaction((tx) =>
-                repository.getNextSecuencial(PUNTO, '01', tx),
+                repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS, tx),
               ),
         ),
       );
@@ -87,11 +94,13 @@ describe('SriRepositoryService: escrituras', () => {
     it('no consume el número si la transacción se revierte', async () => {
       await expect(
         repository.executeInTransaction(async (tx) => {
-          await repository.getNextSecuencial(PUNTO, '01', tx);
+          await repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS, tx);
           throw new Error('corte');
         }),
       ).rejects.toThrow('corte');
-      expect(await repository.getNextSecuencial(PUNTO, '01')).toBe('000000001');
+      expect(
+        await repository.getNextSecuencial(PUNTO, '01', Ambiente.PRUEBAS),
+      ).toBe('000000001');
     });
   });
 
