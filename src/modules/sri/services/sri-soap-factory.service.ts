@@ -24,7 +24,10 @@ export class SriSoapFactoryService {
    * Obtiene (o crea y cachea) un cliente SOAP para el servicio de Recepción
    * @param ambiente '1' para Pruebas, '2' para Producción
    */
-  async getRecepcionClient(ambiente: '1' | '2'): Promise<Client> {
+  async getRecepcionClient(
+    ambiente: '1' | '2',
+    timeoutMs: number,
+  ): Promise<Client> {
     const cacheKey = `recepcion_${ambiente}`;
 
     if (this.clients.has(cacheKey)) {
@@ -39,7 +42,9 @@ export class SriSoapFactoryService {
     this.logger.log(
       `Creando nuevo cliente SOAP de Recepción para ambiente ${ambiente}`,
     );
-    const client = await soap.createClientAsync(wsdlUrl);
+    const client = await soap.createClientAsync(wsdlUrl, {
+      wsdl_options: { timeout: timeoutMs },
+    });
 
     this.clients.set(cacheKey, client);
     return client;
@@ -49,7 +54,10 @@ export class SriSoapFactoryService {
    * Obtiene (o crea y cachea) un cliente SOAP para el servicio de Autorización
    * @param ambiente '1' para Pruebas, '2' para Producción
    */
-  async getAutorizacionClient(ambiente: '1' | '2'): Promise<Client> {
+  async getAutorizacionClient(
+    ambiente: '1' | '2',
+    timeoutMs: number,
+  ): Promise<Client> {
     const cacheKey = `autorizacion_${ambiente}`;
 
     if (this.clients.has(cacheKey)) {
@@ -64,7 +72,9 @@ export class SriSoapFactoryService {
     this.logger.log(
       `Creando nuevo cliente SOAP de Autorización para ambiente ${ambiente}`,
     );
-    const client = await soap.createClientAsync(wsdlUrl);
+    const client = await soap.createClientAsync(wsdlUrl, {
+      wsdl_options: { timeout: timeoutMs },
+    });
 
     this.clients.set(cacheKey, client);
     return client;

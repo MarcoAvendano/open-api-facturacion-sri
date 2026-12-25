@@ -76,9 +76,10 @@ describe('SriSoapClient', () => {
       const result = await service.validarComprobante('<factura/>', '1');
 
       expect(result.estado).toBe('RECIBIDA');
-      expect(mockRecepcionClient.validarComprobanteAsync).toHaveBeenCalledWith({
-        xml: expect.any(String),
-      });
+      expect(mockRecepcionClient.validarComprobanteAsync).toHaveBeenCalledWith(
+        { xml: expect.any(String) },
+        { timeout: 30000 },
+      );
       const callArg =
         mockRecepcionClient.validarComprobanteAsync.mock.calls[0][0];
       expect(Buffer.from(callArg.xml, 'base64').toString('utf-8')).toBe(
@@ -145,7 +146,7 @@ describe('SriSoapClient', () => {
 
       await service.validarComprobante('<factura/>', '2');
 
-      expect(soapFactory.getRecepcionClient).toHaveBeenCalledWith('2');
+      expect(soapFactory.getRecepcionClient).toHaveBeenCalledWith('2', 30000);
     });
   });
 
@@ -194,7 +195,10 @@ describe('SriSoapClient', () => {
 
       await service.autorizarComprobante(CLAVE_ACCESO);
 
-      expect(soapFactory.getAutorizacionClient).toHaveBeenCalledWith('1');
+      expect(soapFactory.getAutorizacionClient).toHaveBeenCalledWith(
+        '1',
+        60000,
+      );
     });
 
     it('debe manejar respuesta sin wrapper RespuestaAutorizacionComprobante', async () => {
