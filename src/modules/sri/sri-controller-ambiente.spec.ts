@@ -6,6 +6,7 @@ import type { EmisoresService } from '../emisores/emisores.service';
 import { Ambiente } from './constants';
 import type { RideService } from './services/ride.service';
 import { SriController } from './sri.controller';
+import type { EmisorDeTenantService } from './services/emisor-de-tenant.service';
 import type { SriService } from './sri.service';
 
 const jwt: JwtPayload = {
@@ -60,6 +61,7 @@ describe.each(RUTAS)('Ambiente al emitir: %s', (_nombre, metodo, ruta) => {
       { get: () => 'test' } as unknown as ConfigService,
       {} as RideService,
       {} as EventOwnerService,
+      {} as EmisorDeTenantService,
     );
     const dto = { emisor: { ruc: '1' }, ambiente: pedido };
     const resultado = await ruta(controller, dto as never, user).then(

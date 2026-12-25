@@ -10,6 +10,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Añadido
 
+- **Factura con el emisor de la API key:** `emisor` es opcional en `POST /sri/emitir/factura` con API key; se completa con el emisor activo del tenant y su único punto de emisión activo. Con `referenciaExterna`, editar el emisor no cambia el pedido.
+- **Sincronizar un comprobante:** `POST /sri/comprobantes/:claveAcceso/sincronizar` (JWT o API key) guarda la autorización del SRI sin reenviar el XML.
 - **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
 - **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
 - **Administración:** `/admin/resumen` y `/admin/salud` dan los conteos y el estado de las dependencias al `SUPERADMIN`.
@@ -34,6 +36,9 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Corregido
 
+- `SRI_RECEPCION_TIMEOUT_MS` y `SRI_AUTORIZACION_TIMEOUT_MS` limitan cada llamada SOAP, incluida la carga del WSDL. Antes se leían y no se usaban.
+- Omitir `emisor` donde es obligatorio responde 400 `emisor es obligatorio`; antes, 500.
+- Documentación: rutas reales de `/catalogos` y variables WSDL obligatorias.
 - Si el SRI contesta que la clave de acceso ya está registrada (43) o en procesamiento (70), se consulta su autorización. Antes el comprobante quedaba `DEVUELTA` aunque el SRI lo tuviera.
 - Si el SRI no responde, las notas de crédito y de débito, retenciones y guías quedan guardadas como `PENDIENTE`, igual que las facturas. Antes no quedaba registro de ellas.
 - La factura ya no rechaza un descuento igual al subtotal por errores de redondeo (por ejemplo, 29 sobre 100 × 0.29).

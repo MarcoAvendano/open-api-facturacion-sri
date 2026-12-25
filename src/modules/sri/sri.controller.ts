@@ -45,11 +45,14 @@ import {
 import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 import type { Ambiente } from './constants';
 import { RideService } from './services/ride.service';
+import { EmisorDeTenantService } from './services/emisor-de-tenant.service';
 import type { ContextoEmision } from './interfaces/contexto-emision';
 import { DuplicadoInterceptor } from './referencias/duplicado.interceptor';
 import {
   CreateFacturaDto,
+  EmitirFacturaDto,
   FacturaResponseDto,
+  SincronizarComprobanteResponseDto,
   CreateNotaCreditoDto,
   NotaCreditoResponseDto,
   CreateNotaDebitoDto,
@@ -82,6 +85,7 @@ export class SriController {
     private readonly configService: ConfigService,
     private readonly rideService: RideService,
     private readonly ownerService: EventOwnerService,
+    private readonly emisorDeTenant: EmisorDeTenantService,
   ) {}
 
   /**
@@ -115,9 +119,13 @@ export class SriController {
    * el del emisor. Una API key no puede pedir otro.
    */
   private async validateEmisionAccess(
-    dto: { emisor: { ruc: string }; ambiente?: Ambiente },
+    dto: { emisor?: { ruc: string }; ambiente?: Ambiente },
     user: JwtPayload,
   ): Promise<void> {
+    // La validación del cuerpo admite omitirlo; solo la factura con key puede
+    if (!dto.emisor) {
+      throw new BadRequestException(['emisor es obligatorio']);
+    }
     const emisor = await this.emisoresService.validateRucAccess(
       dto.emisor.ruc,
       user,
@@ -183,7 +191,7 @@ export class SriController {
     summary: 'Emitir factura electrónica',
     description: 'Genera, firma y envía factura al SRI',
   })
-  @ApiBody({ type: CreateFacturaDto })
+  @ApiBody({ type: EmitirFacturaDto })
   @ApiResponse({
     status: 201,
     description:
@@ -196,15 +204,27 @@ export class SriController {
       'Factura procesada sincronamente (según configuración del servidor)',
     type: FacturaResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Datos inválidos' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Datos inválidos; o, al omitir `emisor` con API key, no hay un único emisor y punto de emisión activos',
+  })
   async emitirFactura(
-    @Body() dto: CreateFacturaDto,
+    @Body() dto: EmitirFacturaDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
     this.logger.log(`POST /sri/emitir/factura`);
+    let [contexto] = this.contextoDe(user);
+    if (dto.emisor === undefined && user.apiKey) {
+      dto.emisor = await this.emisorDeTenant.completar(user.tenantId);
+      contexto = { ...contexto, emisorCompletado: true };
+    }
     // Validar que el RUC del emisor pertenece al tenant del usuario
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirFactura(dto, ...this.contextoDe(user));
+    return this.sriService.emitirFactura(
+      dto as CreateFacturaDto,
+      ...(contexto ? [contexto] : []),
+    );
   }
 
   @Post('emitir/nota-credito')
@@ -660,6 +680,30 @@ export class SriController {
     this.logger.log(`POST /sri/comprobantes/${claveAcceso}/reintentar`);
     await this.validateClaveAccesoAccess(claveAcceso, user);
     return this.sriService.reintentarComprobante(claveAcceso);
+  }
+
+  @Post('comprobantes/:claveAcceso/sincronizar')
+  @AllowApiKey()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Actualizar un comprobante pendiente',
+    description:
+      'Consulta la autorización en el SRI y guarda el resultado, sin reenviar el XML. Si el SRI no tiene el comprobante, no cambia nada. Uno AUTORIZADO se devuelve sin consultar',
+  })
+  @ApiParam({
+    name: 'claveAcceso',
+    description: 'Clave de acceso de 49 dígitos',
+  })
+  @ApiResponse({ status: 200, type: SincronizarComprobanteResponseDto })
+  @ApiResponse({ status: 404, description: 'Comprobante no encontrado' })
+  @ApiResponse({ status: 500, description: 'No se pudo consultar al SRI' })
+  async sincronizarComprobante(
+    @Param('claveAcceso') claveAcceso: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<SincronizarComprobanteResponseDto> {
+    this.logger.log(`POST /sri/comprobantes/${claveAcceso}/sincronizar`);
+    await this.validateClaveAccesoAccess(claveAcceso, user);
+    return this.sriService.sincronizarComprobante(claveAcceso);
   }
 
   @Get('verificar/:claveAcceso')

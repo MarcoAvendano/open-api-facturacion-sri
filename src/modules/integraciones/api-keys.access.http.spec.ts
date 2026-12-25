@@ -21,6 +21,7 @@ import { CatalogosController } from '../sri/catalogos.controller';
 import { CatalogoValidatorService } from '../sri/services/catalogo-validator.service';
 import { RideService } from '../sri/services/ride.service';
 import { SriController } from '../sri/sri.controller';
+import { EmisorDeTenantService } from '../sri/services/emisor-de-tenant.service';
 import { SriService } from '../sri/sri.service';
 import { WebhooksController } from '../webhooks/webhooks.controller';
 import { WebhooksService } from '../webhooks/webhooks.service';
@@ -51,6 +52,7 @@ const RUTAS_CLAVE: [Metodo, (c: string) => string, number][] = [
   ['get', (c) => `/sri/verificar/${c}`, 200],
   ['patch', (c) => `/sri/comprobantes/${c}/anular`, 200],
   ['post', (c) => `/sri/comprobantes/${c}/reintentar`, 200],
+  ['post', (c) => `/sri/comprobantes/${c}/sincronizar`, 200],
   ['post', (c) => `/sri/comprobantes/${c}/solicitud-anulacion`, 201],
 ];
 
@@ -84,6 +86,7 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
     'verificarEnSri',
     'anularComprobante',
     'reintentarComprobante',
+    'sincronizarComprobante',
     'crearSolicitudAnulacion',
     'responderSolicitudAnulacion',
     'consultarSolicitudAnulacion',
@@ -143,6 +146,7 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
         WebhooksController,
       ],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         ...GLOBAL_GUARDS,
         JwtStrategy,
         { provide: ConfigService, useValue: { get: () => 'secreto' } },

@@ -1,4 +1,9 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { extractRucFromClaveAcceso } from './utils/clave-acceso.utils';
@@ -35,6 +40,7 @@ import { XmlStorageService } from './services/xml-storage.service';
 import {
   CreateFacturaDto,
   FacturaResponseDto,
+  SincronizarComprobanteResponseDto,
   CreateNotaCreditoDto,
   NotaCreditoResponseDto,
   CreateNotaDebitoDto,
@@ -45,11 +51,22 @@ import {
   GuiaRemisionResponseDto,
   EmisionEncoladaResponseDto,
 } from './dto';
+import type {
+  SriAutorizacion,
+  SriAutorizacionResponse,
+  SriMensaje,
+} from './interfaces';
 import {
   Ambiente,
   TipoComprobante,
   TIPO_COMPROBANTE_DESCRIPCIONES,
 } from './constants';
+
+const formatearMensajes = (mensajes: SriMensaje[]): string[] =>
+  mensajes.map(
+    (m) =>
+      `[${m.tipo}] ${m.identificador}: ${m.mensaje}${m.informacionAdicional ? ` - ${m.informacionAdicional}` : ''}`,
+  );
 
 @Injectable()
 export class SriService {
@@ -88,6 +105,7 @@ export class SriService {
       tipo,
       dto,
       this.configService.get<string>('SRI_EMISION_ASYNC') === 'true',
+      contexto?.emisorCompletado,
     );
     if (duplicado) return duplicado;
     if (!reserva) return emitir(contexto);
@@ -808,10 +826,7 @@ export class SriService {
     }
 
     // Convert mensajes to string array
-    const errores = resultado.mensajes.map(
-      (m) =>
-        `[${m.tipo}] ${m.identificador}: ${m.mensaje}${m.informacionAdicional ? ` - ${m.informacionAdicional}` : ''}`,
-    );
+    const errores = formatearMensajes(resultado.mensajes);
 
     return {
       claveAcceso,
@@ -906,6 +921,156 @@ export class SriService {
   }
 
   /**
+   * Guarda lo que respondió el SRI a una consulta de autorización y avisa.
+   * Sin `auth` el SRI no tiene el comprobante y no se cambia nada.
+   */
+  private async aplicarAutorizacion(
+    comp: {
+      id: string;
+      claveAcceso: string;
+      emisorId: string;
+      tipoComprobante: string;
+      secuencial: string;
+      fechaEmision: string | Date;
+    },
+    respuesta: SriAutorizacionResponse,
+  ): Promise<{ auth?: SriAutorizacion; actualizado: boolean }> {
+    const autorizacion = respuesta.autorizaciones?.autorizacion;
+    const auth = Array.isArray(autorizacion) ? autorizacion[0] : autorizacion;
+    if (!auth) return { actualizado: false };
+
+    const estado = auth.estado as string;
+    const corto = comp.claveAcceso.slice(-8);
+
+    if (estado === 'AUTORIZADO') {
+      const { cambio } = await this.guardarResultadoSri(
+        comp.claveAcceso,
+        comp.id,
+        {
+          estado: 'AUTORIZADO',
+          estado_sri: 'AUTORIZADO',
+          fecha_autorizacion: auth.fechaAutorizacion,
+          numero_autorizacion: auth.numeroAutorizacion,
+        },
+      );
+
+      if (auth.comprobante) {
+        const autorizadoPath = this.xmlStorage.saveXml(
+          extractRucFromClaveAcceso(comp.claveAcceso),
+          comp.claveAcceso,
+          new Date(comp.fechaEmision),
+          'autorizado',
+          auth.comprobante,
+        );
+        await this.repository.saveXml({
+          comprobante_id: comp.id,
+          xml_autorizado_path: autorizadoPath,
+        });
+      }
+
+      this.logger.log(`...${corto}: Actualizado a AUTORIZADO desde SRI`);
+      // Otra consulta simultánea pudo guardarlo y avisar antes
+      if (cambio) {
+        this.eventEmitter.emit('comprobante.autorizado', {
+          emisorId: comp.emisorId,
+          claveAcceso: comp.claveAcceso,
+          tipoComprobante: comp.tipoComprobante,
+          secuencial: comp.secuencial,
+          fechaAutorizacion: auth.fechaAutorizacion,
+          numeroAutorizacion: auth.numeroAutorizacion,
+        });
+      }
+      return { auth, actualizado: true };
+    }
+
+    if (!['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'].includes(estado)) {
+      return { auth, actualizado: false };
+    }
+    const { cambio } = await this.guardarResultadoSri(
+      comp.claveAcceso,
+      comp.id,
+      { estado, estado_sri: estado },
+    );
+    if (cambio) {
+      this.logger.log(`...${corto}: Actualizado a ${estado} desde SRI`);
+      this.eventEmitter.emit('comprobante.rechazado', {
+        emisorId: comp.emisorId,
+        claveAcceso: comp.claveAcceso,
+        tipoComprobante: comp.tipoComprobante,
+        estado,
+        mensajes: auth.mensajes?.mensaje || [],
+      });
+    }
+    return { auth, actualizado: cambio };
+  }
+
+  /**
+   * Consulta la autorización de un comprobante y guarda el resultado. No
+   * reenvía el XML, y un AUTORIZADO se devuelve tal cual.
+   */
+  async sincronizarComprobante(
+    claveAcceso: string,
+  ): Promise<SincronizarComprobanteResponseDto> {
+    const comprobante =
+      await this.repository.findComprobanteByClaveAcceso(claveAcceso);
+    if (!comprobante) {
+      throw new NotFoundException(`Comprobante ${claveAcceso} no encontrado`);
+    }
+    const estadoAnterior = comprobante.estado as string;
+
+    let auth: SriAutorizacion | undefined;
+    let actual = comprobante;
+    const consultar = estadoAnterior !== 'AUTORIZADO';
+    if (consultar) {
+      ({ auth } = await this.aplicarAutorizacion(
+        {
+          id: comprobante.id,
+          claveAcceso,
+          emisorId: comprobante.emisor_id,
+          tipoComprobante: comprobante.tipo_comprobante,
+          secuencial: comprobante.secuencial,
+          fechaEmision: comprobante.fecha_emision,
+        },
+        await this.sriSoapClient.autorizarComprobante(claveAcceso),
+      ));
+      actual =
+        (await this.repository.findComprobanteByClaveAcceso(claveAcceso))!;
+    }
+
+    const estado = actual.estado as string;
+    const actualizado = estado !== estadoAnterior;
+    const estadoSri = consultar
+      ? auth
+        ? auth.estado || 'DESCONOCIDO'
+        : 'NO EXISTE'
+      : undefined;
+    const autorizado = estado === 'AUTORIZADO';
+    const mensajes = auth?.mensajes?.mensaje;
+    const errores = formatearMensajes(mensajes ? [mensajes].flat() : []);
+
+    let mensaje = `El SRI responde ${estadoSri}; el estado no cambió`;
+    if (actualizado) mensaje = `Comprobante actualizado a ${estado}`;
+    else if (!consultar) mensaje = 'El comprobante ya está AUTORIZADO';
+    else if (!auth) {
+      mensaje = 'El SRI no tiene este comprobante; no se cambió nada';
+    }
+
+    return {
+      claveAcceso,
+      estado,
+      estadoAnterior,
+      ...(estadoSri && { estadoSri }),
+      actualizado,
+      ...(autorizado && {
+        fechaAutorizacion: actual.fecha_autorizacion?.toISOString(),
+        numeroAutorizacion: actual.numero_autorizacion ?? undefined,
+      }),
+      mensaje,
+      ...(errores.length > 0 && { errores }),
+    };
+  }
+
+  /**
    * Sincroniza comprobantes pendientes con el SRI
    * Flujo inteligente:
    * 1. Consulta SRI primero (evita duplicados)
@@ -996,89 +1161,25 @@ export class SriService {
             comp.claveAcceso,
           );
 
-          let estadoSri = 'NO EXISTE';
+          const { auth, actualizado } = await this.aplicarAutorizacion(
+            {
+              id: comp.id as string,
+              claveAcceso: comp.claveAcceso,
+              emisorId: comp.emisorId,
+              tipoComprobante: comp.tipoComprobante,
+              secuencial: comp.secuencial,
+              fechaEmision: comp.fechaEmision,
+            },
+            respuestaSri,
+          );
+
+          const estadoSri = auth ? auth.estado || 'DESCONOCIDO' : 'NO EXISTE';
           let accion = 'SIN_CAMBIOS';
 
-          if (
-            respuestaSri.autorizaciones &&
-            respuestaSri.autorizaciones.autorizacion
-          ) {
-            const auth = Array.isArray(respuestaSri.autorizaciones.autorizacion)
-              ? respuestaSri.autorizaciones.autorizacion[0]
-              : respuestaSri.autorizaciones.autorizacion;
-
-            estadoSri = auth.estado || 'DESCONOCIDO';
-
-            if (auth.estado === 'AUTORIZADO') {
-              await this.guardarResultadoSri(
-                comp.claveAcceso,
-                comp.id as string,
-                {
-                  estado: 'AUTORIZADO',
-                  estado_sri: 'AUTORIZADO',
-                  fecha_autorizacion: auth.fechaAutorizacion,
-                  numero_autorizacion: auth.numeroAutorizacion,
-                },
-              );
-
-              if (auth.comprobante) {
-                const fecha = new Date(comp.fechaEmision);
-                const ruc = extractRucFromClaveAcceso(comp.claveAcceso);
-                const autorizadoPath = this.xmlStorage.saveXml(
-                  ruc,
-                  comp.claveAcceso,
-                  fecha,
-                  'autorizado',
-                  auth.comprobante,
-                );
-                await this.repository.saveXml({
-                  comprobante_id: comp.id as string,
-                  xml_autorizado_path: autorizadoPath,
-                });
-              }
-
+          if (auth) {
+            if (actualizado) {
               accion = 'ACTUALIZADO';
               actualizados++;
-              this.logger.log(
-                `...${comp.claveAcceso.slice(-8)}: Actualizado a AUTORIZADO desde SRI`,
-              );
-
-              this.eventEmitter.emit('comprobante.autorizado', {
-                emisorId: comp.emisorId,
-                claveAcceso: comp.claveAcceso,
-                tipoComprobante: comp.tipoComprobante,
-                secuencial: comp.secuencial,
-                fechaAutorizacion: auth.fechaAutorizacion,
-                numeroAutorizacion: auth.numeroAutorizacion,
-              });
-            } else if (
-              ((auth.estado as string) === 'RECHAZADO' ||
-                (auth.estado as string) === 'DEVUELTA' ||
-                (auth.estado as string) === 'NO AUTORIZADO') &&
-              (
-                await this.guardarResultadoSri(
-                  comp.claveAcceso,
-                  comp.id as string,
-                  {
-                    estado: auth.estado as string,
-                    estado_sri: auth.estado as string,
-                  },
-                )
-              ).cambio
-            ) {
-              accion = 'ACTUALIZADO';
-              actualizados++;
-              this.logger.log(
-                `...${comp.claveAcceso.slice(-8)}: Actualizado a ${auth.estado} desde SRI`,
-              );
-
-              this.eventEmitter.emit('comprobante.rechazado', {
-                emisorId: comp.emisorId,
-                claveAcceso: comp.claveAcceso,
-                tipoComprobante: comp.tipoComprobante,
-                estado: auth.estado as string,
-                mensajes: auth.mensajes?.mensaje || [],
-              });
             }
           } else {
             if (reintentar) {

@@ -53,9 +53,17 @@ Opera sobre todos los emisores de su tenant y solo en estas rutas ([lista comple
 | `POST /sri/emitir/*`, `/sri/preview/factura`, `/sri/validar`                | `/auth`, `/tenants`, `/webhooks`            |
 | `GET /sri/comprobantes`, su detalle, XML y RIDE                             | `/certificates`, PDF, plantillas e imágenes |
 | `GET /sri/autorizar/:claveAcceso`, `/sri/verificar/:claveAcceso`            | `/sri/sincronizar`, anulación masiva        |
-| Reintentar, anular, y crear, responder o consultar solicitudes de anulación | Administración de catálogos                 |
+| Sincronizar uno, reintentar, anular, y crear, responder o consultar solicitudes de anulación | Administración de catálogos                 |
 | `GET /catalogos/*`, `GET /emisores`, `GET /emisores/:id`                    | Puntos de emisión y secuenciales            |
 |                                                                             | Las propias API keys                        |
+
+### Emisor
+
+En `POST /sri/emitir/factura`, `emisor` es opcional con API key: se completa con el emisor activo del tenant y su único punto de emisión activo (de un establecimiento activo). Sin emisor o punto, o con varios, responde 400 sin emitir. Ver [Sin `emisor`](./integracion-api-key.md#sin-emisor-el-configurado-en-la-cuenta).
+
+### Actualizar un pendiente
+
+`POST /sri/comprobantes/:claveAcceso/sincronizar` (JWT o API key, con los mismos controles de tenant y ambiente que `/reintentar`) consulta la autorización de ese comprobante y guarda el resultado sin reenviar el XML. `POST /sri/sincronizar`, el proceso por lotes, sigue cerrado a las keys. Ver [el detalle](./integracion-api-key.md#actualizar-un-comprobante-pendiente).
 
 ### Ambiente
 
@@ -89,6 +97,10 @@ curl -i -X POST http://localhost:3001/sri/emitir/factura \
 ```
 
 Es única por emisor, ambiente y tipo de comprobante. Sin ella, cada petición emite un comprobante nuevo.
+
+Para decidir si es el mismo pedido cuenta **todo el cuerpo**. En una factura con `emisor` omitido no cuentan los datos que completa la API.
+
+Un fallo de conexión con el SRI puede responder 500 con el comprobante ya guardado como `PENDIENTE`: repita la misma petición.
 
 | Respuesta | Significado | Qué hacer |
 |-----------|-------------|-----------|

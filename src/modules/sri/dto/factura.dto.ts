@@ -10,7 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
   EmisorDto,
   CompradorDto,
@@ -114,6 +114,21 @@ export class CreateFacturaDto {
   guiaRemision?: string;
 }
 
+/** Cuerpo de la emisión: con API key, `emisor` se puede omitir. */
+export class EmitirFacturaDto extends OmitType(CreateFacturaDto, [
+  'emisor',
+] as const) {
+  @ApiPropertyOptional({
+    description:
+      'Información del emisor. Obligatoria con JWT. Con API key, si se omite se completa con el emisor activo del tenant y su único punto de emisión activo',
+    type: EmisorDto,
+  })
+  // ValidateNested admite `undefined`; el controlador exige el emisor sin key
+  @ValidateNested()
+  @Type(() => EmisorDto)
+  emisor?: EmisorDto;
+}
+
 export class FacturaResponseDto {
   @ApiProperty({ description: 'Indica si la operación fue exitosa' })
   success: boolean;
@@ -140,6 +155,38 @@ export class FacturaResponseDto {
     description: 'La referencia externa ya se había emitido (200)',
   })
   duplicado?: boolean;
+}
+
+export class SincronizarComprobanteResponseDto {
+  @ApiProperty({ description: 'Clave de acceso de 49 dígitos' })
+  claveAcceso: string;
+
+  @ApiProperty({ description: 'Estado guardado después de sincronizar' })
+  estado: string;
+
+  @ApiProperty({ description: 'Estado antes de sincronizar' })
+  estadoAnterior: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Estado que respondió el SRI, o `NO EXISTE`. Ausente si no se consultó',
+  })
+  estadoSri?: string;
+
+  @ApiProperty({ description: 'Si cambió el estado guardado' })
+  actualizado: boolean;
+
+  @ApiPropertyOptional({ description: 'Solo si está AUTORIZADO' })
+  fechaAutorizacion?: string;
+
+  @ApiPropertyOptional({ description: 'Solo si está AUTORIZADO' })
+  numeroAutorizacion?: string;
+
+  @ApiProperty({ description: 'Resultado en texto' })
+  mensaje: string;
+
+  @ApiPropertyOptional({ description: 'Mensajes del SRI', type: [String] })
+  errores?: string[];
 }
 
 export class ConsultaAutorizacionDto {

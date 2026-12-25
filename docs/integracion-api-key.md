@@ -9,7 +9,7 @@ Crear, revocar y rotar keys lo hace un `ADMIN`: ver [Integraciones](./integracio
 Pide al `ADMIN` de la cuenta:
 
 1. **La API key.** Define el ambiente: `sk_test_…` emite en pruebas y `sk_live_…` en producción, **con validez fiscal**.
-2. **El establecimiento y el punto de emisión** que usará tu sistema (por ejemplo, `001` y `001`). La key no puede consultarlos.
+2. **El establecimiento y el punto de emisión** que usará tu sistema (por ejemplo, `001` y `001`). La key no puede consultarlos. Para facturas no hacen falta si el emisor tiene [un único punto activo](#sin-emisor-el-configurado-en-la-cuenta).
 3. Que el emisor tenga **cargado su certificado de firma**.
 
 > Usa la key solo desde un servidor y guárdala como un secreto. Nunca la pongas en una página web ni en una app: quien la vea puede emitir a nombre del emisor.
@@ -25,7 +25,7 @@ export API_KEY="sk_test_..."
 curl "$API_URL/emisores" -H "X-API-Key: $API_KEY"
 ```
 
-La respuesta trae los datos del emisor que necesitas en cada comprobante. Revisa que `tieneCertificado` sea `true`.
+La respuesta trae los datos del emisor que necesitas en los comprobantes (en la factura se pueden omitir). Revisa que `tieneCertificado` sea `true`.
 
 | En `/emisores`                  | En el objeto `emisor` de la emisión                              |
 | ------------------------------- | ---------------------------------------------------------------- |
@@ -99,6 +99,21 @@ curl -X POST "$API_URL/sri/emitir/factura" \
 - **Un campo que no existe se rechaza con 400**; no se ignora.
 - Los clientes y productos no necesitan un identificador: se vinculan por identificación y por `codigoPrincipal`. Ver [Clientes y productos](./integraciones.md#clientes-y-productos).
 
+### Sin `emisor`: el configurado en la cuenta
+
+En `POST /sri/emitir/factura`, con API key, puedes **omitir `emisor` por completo**. La API completa sus datos con el emisor activo de la cuenta, y el establecimiento (con su dirección como `dirEstablecimiento`) y el punto de emisión con su único punto activo de un establecimiento activo.
+
+Si no se puede decidir responde 400, sin emitir ni usar secuencial:
+
+| `error`                                                                      | Qué hacer                                    |
+| ---------------------------------------------------------------------------- | -------------------------------------------- |
+| ``La API key no tiene un emisor activo: configure uno o envíe `emisor` ``    | Pedir al `ADMIN` que configure el emisor     |
+| `El emisor no tiene un punto de emisión activo en un establecimiento activo` | Pedir al `ADMIN` que cree o active un punto  |
+| ``El emisor tiene varios puntos de emisión activos: envíe `emisor` ``        | Enviar `emisor` con el punto que corresponda |
+| ``Hay varios emisores activos: envíe `emisor` ``                             | Enviar `emisor`                              |
+
+Si envías `emisor`, se usa tal cual, como siempre. `"emisor": null` no equivale a omitirlo. Con JWT, y en los demás comprobantes y la vista previa, `emisor` sigue siendo obligatorio (`["emisor es obligatorio"]`).
+
 ## 3. Lee la respuesta
 
 **Mira `success` y `estado`, no solo el código HTTP.** Un comprobante rechazado por el SRI también responde 201.
@@ -120,7 +135,7 @@ Guarda `claveAcceso`: identifica el comprobante en el resto de la API.
 | ---------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `AUTORIZADO`                             | Válido                                                        | Descargar el RIDE y el XML                                                    |
 | `EN_COLA`                                | El servidor emite en segundo plano. Sin `claveAcceso` todavía | Repetir la misma petición más tarde: devuelve el comprobante cuando ya existe |
-| `PENDIENTE`, `EN PROCESO`                | El SRI no respondió o aún no decide                           | Consultar `/sri/verificar`; si sigue igual, usar `/reintentar`                |
+| `PENDIENTE`, `EN PROCESO`                | El SRI no respondió o aún no decide                           | Llamar a [`/sincronizar`](#actualizar-un-comprobante-pendiente)               |
 | `DEVUELTA`, `NO AUTORIZADO`, `RECHAZADO` | El SRI lo rechazó; el motivo está en `mensajes`               | Corregir los datos y volver a emitir con la misma referencia                  |
 
 ## 4. Reintenta sin duplicar
@@ -134,7 +149,39 @@ Envía siempre `referenciaExterna` con tu número de orden (hasta 100 caracteres
 | 409, ya se usó con otros datos | La referencia pertenece a un pedido distinto. Usa otra                              |
 | 409, en curso o incierto       | Espera y repite. Si trae `claveAcceso`, consúltala en `/sri/verificar/:claveAcceso` |
 
+**Cuenta el cuerpo completo.** Cambiar cualquier campo, incluso de `comprador` o `infoAdicional`, es otro pedido (409). No cuentan el orden de las claves ni los espacios alrededor de `referenciaExterna`; omitir `ambiente` equivale a enviar el de la key.
+
+Si omites `emisor`, los datos que completa la API no cuentan: editar el emisor entre un intento y otro no cambia el pedido. Omitirlo en un intento y enviarlo en otro sí son cuerpos distintos (409). Si entre ambos se agrega otro punto de emisión, la repetición sin `emisor` responde 400: consulta el comprobante en `GET /sri/comprobantes` antes de emitir de nuevo.
+
+**Un fallo de conexión con el SRI puede responder 500.** No significa que no se emitió: repite **la misma petición**, con la misma referencia. Si el comprobante quedó guardado recibes 200 con `duplicado: true` y estado `PENDIENTE`; actualízalo como se indica abajo. Sin `referenciaExterna`, repetir puede duplicarlo.
+
 Sin `referenciaExterna`, cada petición emite un comprobante nuevo. Los casos límite están en [Reintentos seguros](./integraciones.md#reintentos-seguros-referenciaexterna).
+
+## Actualizar un comprobante pendiente
+
+```bash
+curl -X POST "$API_URL/sri/comprobantes/$CLAVE/sincronizar" -H "X-API-Key: $API_KEY"
+```
+
+Consulta la autorización en el SRI y guarda el resultado (estado, fechas, XML autorizado y eventos), **sin reenviar el XML**. Responde 200:
+
+```json
+{
+  "claveAcceso": "0702202601...49 dígitos",
+  "estado": "AUTORIZADO",
+  "estadoAnterior": "PENDIENTE",
+  "estadoSri": "AUTORIZADO",
+  "actualizado": true,
+  "fechaAutorizacion": "2026-02-07T15:00:00.000Z",
+  "numeroAutorizacion": "0702202601...49 dígitos",
+  "mensaje": "Comprobante actualizado a AUTORIZADO"
+}
+```
+
+- `estadoSri: "NO EXISTE"`: el SRI no lo tiene y no se cambió nada. Puedes reenviarlo con `/reintentar`.
+- Un comprobante `AUTORIZADO` se devuelve sin consultar al SRI (sin `estadoSri`).
+- `errores` trae los mensajes del SRI, si los hay.
+- Si no se pudo consultar al SRI responde 500 y no cambia nada: repite más tarde.
 
 ## 5. Descarga el comprobante
 
@@ -147,7 +194,9 @@ El XML está disponible cuando el comprobante queda autorizado.
 
 ## Los otros comprobantes
 
-La respuesta, los estados y `referenciaExterna` funcionan igual que en la factura. El objeto `emisor` también es el mismo.
+La respuesta, los estados y `referenciaExterna` funcionan igual que en la factura. El objeto `emisor` también es el mismo, pero aquí es obligatorio.
+
+Para modificar una factura, `numDocModificado` sale de los dígitos 25 a 39 de su `claveAcceso` (establecimiento, punto de emisión y secuencial), con guiones: `001001000000123` → `001-001-000000123`.
 
 ### Nota de crédito
 
@@ -371,6 +420,7 @@ Filtros de `/sri/comprobantes`: `rucEmisor`, `identificacionComprador`, `tipoCom
 
 | Método  | Endpoint                                             | Uso                                                                                                   |
 | ------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `POST`  | `/sri/comprobantes/:claveAcceso/sincronizar`         | Consultar la autorización y guardar el resultado, sin reenviar                                        |
 | `POST`  | `/sri/comprobantes/:claveAcceso/reintentar`          | Reenviar **el mismo XML** si está `DEVUELTA`, `RECHAZADO`, `PENDIENTE` o `EN PROCESO`                 |
 | `PATCH` | `/sri/comprobantes/:claveAcceso/anular`              | Anular uno que **no** esté autorizado, hasta el día 7 del mes siguiente. No aplica a consumidor final |
 | `POST`  | `/sri/comprobantes/:claveAcceso/solicitud-anulacion` | Pedir la anulación de una retención, nota de crédito o nota de débito. Cuerpo: `{ "motivo": "…" }`    |
@@ -414,6 +464,10 @@ Todos tienen la misma forma. En los errores de validación, `error` es una lista
 | `500`  | Error del servidor o del SRI                                                          | Repetir con la misma `referenciaExterna`                |
 
 Límites por key: 10 facturas por minuto y, en los demás endpoints, 100 peticiones por minuto salvo que el servidor configure otro valor.
+
+## Correo
+
+La API **no envía correos**. El `email` del comprador solo viaja en el comprobante: entrega tú el RIDE y el XML.
 
 ## Antes de pasar a producción
 

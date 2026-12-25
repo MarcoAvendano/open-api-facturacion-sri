@@ -14,6 +14,8 @@ export interface ReservaReferencia {
 export interface ContextoEmision {
   /** Se guarda en `comprobantes.tipo_sistema_externo`. */
   porApiKey?: boolean;
+  /** `emisor` no venía en el cuerpo: se completó con la configuración. */
+  emisorCompletado?: boolean;
   reserva?: ReservaReferencia;
 }
 

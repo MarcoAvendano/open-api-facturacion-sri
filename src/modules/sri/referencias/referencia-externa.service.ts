@@ -73,6 +73,8 @@ export class ReferenciaExternaService {
     tipoComprobante: TipoComprobante,
     pedido: PedidoEmision,
     enCola: boolean,
+    // `emisor` no venía en el cuerpo: se completó con la configuración
+    emisorCompletado = false,
   ): Promise<{
     reserva?: ReservaReferencia;
     duplicado?: EmisionDuplicada;
@@ -90,6 +92,8 @@ export class ReferenciaExternaService {
               ...pedido,
               ambiente,
               referenciaExterna: undefined,
+              // El hash es del cuerpo recibido: editar el emisor no lo cambia
+              ...(emisorCompletado && { emisor: undefined }),
             }),
           ),
         ),

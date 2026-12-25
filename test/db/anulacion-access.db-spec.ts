@@ -15,6 +15,7 @@ import { SriRepositoryService } from '../../src/modules/sri/services/sri-reposit
 import { SriSoapClient } from '../../src/modules/sri/services/sri-soap.client';
 import { XmlStorageService } from '../../src/modules/sri/services/xml-storage.service';
 import { SriController } from '../../src/modules/sri/sri.controller';
+import { EmisorDeTenantService } from '../../src/modules/sri/services/emisor-de-tenant.service';
 import { SriService } from '../../src/modules/sri/sri.service';
 import { connectTestDatabase, type TestDatabase } from './connect';
 import { VinculoCatalogoService } from '../../src/modules/vinculos/vinculo-catalogo.service';
@@ -72,6 +73,7 @@ describe('Acceso a la anulación de comprobantes', () => {
       imports: [EventOwnerModule],
       controllers: [SriController],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         { provide: ReferenciaExternaService, useValue: {} },
         SriService,
         {

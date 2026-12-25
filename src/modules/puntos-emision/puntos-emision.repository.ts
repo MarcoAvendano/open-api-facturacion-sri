@@ -57,6 +57,19 @@ export class PuntosEmisionRepository {
       .orderBy(asc(establecimientos.codigo), asc(puntos_emision.codigo));
   }
 
+  /** Los puntos en los que se puede emitir: activos, de un establecimiento activo. */
+  async findActivosByEmisor(
+    emisorId: string,
+  ): Promise<PuntoConEstablecimiento[]> {
+    return this.selectConEstablecimiento().where(
+      and(
+        eq(establecimientos.emisor_id, emisorId),
+        eq(establecimientos.estado, 'ACTIVO'),
+        eq(puntos_emision.estado, 'ACTIVO'),
+      ),
+    );
+  }
+
   /** Exige el emisor: un punto ajeno no se encuentra. */
   async findOne(
     emisorId: string,

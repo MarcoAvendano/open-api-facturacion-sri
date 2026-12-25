@@ -9,6 +9,7 @@ import { EmisoresService } from '../emisores/emisores.service';
 import { Ambiente } from './constants';
 import { RideService } from './services/ride.service';
 import { SriController } from './sri.controller';
+import { EmisorDeTenantService } from './services/emisor-de-tenant.service';
 import { SriService } from './sri.service';
 
 const RUC = '1790000000001';
@@ -40,6 +41,7 @@ describe('GET /sri/comprobantes?ambiente', () => {
     const module = await Test.createTestingModule({
       controllers: [SriController],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         { provide: SriService, useValue: { listarComprobantes } },
         {
           provide: EmisoresService,

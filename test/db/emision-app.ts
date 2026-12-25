@@ -16,6 +16,10 @@ import { AuthService } from '../../src/modules/auth/auth.service';
 import { UserRole, type JwtPayload } from '../../src/modules/auth/dto/auth.dto';
 import { JwtStrategy } from '../../src/modules/auth/strategies/jwt.strategy';
 import { EmisoresService } from '../../src/modules/emisores/emisores.service';
+import { EmisoresRepository } from '../../src/modules/emisores/emisores.repository';
+import { PuntosEmisionRepository } from '../../src/modules/puntos-emision/puntos-emision.repository';
+import { EmisionCacheService } from '../../src/common/cache/emision-cache.service';
+import { EmisorDeTenantService } from '../../src/modules/sri/services/emisor-de-tenant.service';
 import { ApiKeysService } from '../../src/modules/integraciones/api-keys.service';
 // El índice va primero: SriBaseService lo importa y hay un ciclo
 import {
@@ -285,6 +289,10 @@ export async function crearAppEmision(db: TestDatabase) {
       },
       { provide: RideService, useValue: {} },
       { provide: EventOwnerService, useValue: {} },
+      EmisorDeTenantService,
+      EmisoresRepository,
+      PuntosEmisionRepository,
+      EmisionCacheService,
       AnulacionesRepository,
       ClaveAccesoService,
       XmlBuilderService,

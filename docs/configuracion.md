@@ -53,8 +53,14 @@
 | Variable                 | Descripción                    | Valores                                |
 | ------------------------ | ------------------------------ | -------------------------------------- |
 | `SRI_ENVIRONMENT`        | Ambiente del SRI               | `development` (pruebas) / `production` |
-| `SRI_RECEPTION_WSDL`     | URL personalizada recepción    | Dejar vacío para usar default          |
-| `SRI_AUTHORIZATION_WSDL` | URL personalizada autorización | Dejar vacío para usar default          |
+| `SRI_RECEPTION_WSDL`     | WSDL de recepción. Obligatoria | No puede estar vacía: la API no arranca |
+| `SRI_AUTHORIZATION_WSDL` | WSDL de autorización. Obligatoria | No puede estar vacía: la API no arranca |
+| `SRI_RECEPCION_TIMEOUT_MS`    | Límite de cada llamada de recepción, incluida la carga del WSDL    | Milisegundos; por defecto `30000` |
+| `SRI_AUTORIZACION_TIMEOUT_MS` | Límite de cada consulta de autorización, incluida la carga del WSDL | Milisegundos; por defecto `60000` |
+
+Las dos variables WSDL son obligatorias, pero las URLs que se usan hoy son las oficiales del SRI según el ambiente de cada comprobante; su valor no las cambia.
+
+El límite es por llamada. La recepción se reintenta (`SRI_RECEPCION_RETRIES`, 3 por defecto), así que una emisión puede tardar varias veces ese valor. Si la recepción no responde, el comprobante queda `PENDIENTE`; si falla la consulta de autorización, se trata como cualquier otro error de esa consulta.
 
 ### Archivos generados y subidos
 
@@ -133,6 +139,8 @@ ENCRYPTION_KEY=your-32-byte-encryption-key-here
 
 # SRI
 SRI_ENVIRONMENT=development
+SRI_RECEPTION_WSDL=https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline?wsdl
+SRI_AUTHORIZATION_WSDL=https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline?wsdl
 ```
 
 > **Nota:** Consulta el archivo [.env.example](../.env.example) para la lista completa de variables disponibles.
