@@ -204,10 +204,11 @@ export class SriController {
       'Factura procesada sincronamente (según configuración del servidor)',
     type: FacturaResponseDto,
   })
+  @ApiResponse({ status: 400, description: 'Datos inválidos' })
   @ApiResponse({
-    status: 400,
+    status: 422,
     description:
-      'Datos inválidos; o, al omitir `emisor` con API key, no hay un único emisor y punto de emisión activos',
+      'Al omitir `emisor` con API key, no hay un único emisor y punto de emisión activos',
   })
   async emitirFactura(
     @Body() dto: EmitirFacturaDto,

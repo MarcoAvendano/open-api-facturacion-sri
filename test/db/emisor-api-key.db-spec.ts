@@ -146,19 +146,19 @@ describe('factura con el emisor de la API key', () => {
       `UPDATE establecimientos SET estado = 'INACTIVO'`,
       SIN_PUNTO,
     ],
-  ])('400 %s, sin emitir nada', async (_, sql, mensaje) => {
+  ])('422 %s, sin emitir nada', async (_, sql, mensaje) => {
     await db.query(sql);
     await sembrarAjeno();
     const res = await t
       .emitir('factura', { ...sinEmisor, ...ref }, '2')
-      .expect(400);
+      .expect(422);
     expect(res.body.error).toBe(mensaje);
     await nadaEmitido();
   });
 
-  it('400 con varios puntos: pide enviar emisor; enviándolo emite', async () => {
+  it('422 con varios puntos: pide enviar emisor; enviándolo emite', async () => {
     await otroPunto();
-    const res = await t.emitir('factura', sinEmisor, '2').expect(400);
+    const res = await t.emitir('factura', sinEmisor, '2').expect(422);
     expect(res.body.error).toBe(VARIOS_PUNTOS);
     await nadaEmitido();
     await t.emitir('factura', {}, '2').expect(201);

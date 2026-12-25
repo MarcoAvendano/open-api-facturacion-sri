@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { UnprocessableEntityException } from '@nestjs/common';
 import type { EmisoresRepository } from '../../emisores/emisores.repository';
 import type { PuntosEmisionRepository } from '../../puntos-emision/puntos-emision.repository';
 import { EmisorDeTenantService } from './emisor-de-tenant.service';
@@ -50,7 +50,7 @@ describe('EmisorDeTenantService', () => {
     'sin tenant (%j) no consulta ningún emisor',
     async (tenantId) => {
       await expect(service.completar(tenantId)).rejects.toThrow(
-        BadRequestException,
+        UnprocessableEntityException,
       );
       expect(emisores.findActivosByTenant).not.toHaveBeenCalled();
     },

@@ -103,7 +103,7 @@ curl -X POST "$API_URL/sri/emitir/factura" \
 
 En `POST /sri/emitir/factura`, con API key, puedes **omitir `emisor` por completo**. La API completa sus datos con el emisor activo de la cuenta, y el establecimiento (con su dirección como `dirEstablecimiento`) y el punto de emisión con su único punto activo de un establecimiento activo.
 
-Si no se puede decidir responde 400, sin emitir ni usar secuencial:
+Si no se puede decidir responde **422**, sin emitir ni usar secuencial. El pedido es correcto: al arreglar la cuenta, repítelo sin cambiarlo.
 
 | `error`                                                                      | Qué hacer                                    |
 | ---------------------------------------------------------------------------- | -------------------------------------------- |
@@ -453,15 +453,16 @@ Todos tienen la misma forma. En los errores de validación, `error` es una lista
 }
 ```
 
-| Código | Causa                                                                                 | Qué hacer                                               |
-| ------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `400`  | Datos inválidos, campo desconocido, código fuera de catálogo o emisor sin certificado | Corregir. Repetir igual dará el mismo error             |
-| `401`  | Key inválida, revocada o vencida, o enviada junto con `Authorization`                 | Revisar la key                                          |
-| `403`  | Endpoint no permitido, ambiente distinto al de la key o emisor de otra cuenta         | Revisar la ruta, el ambiente y el RUC                   |
-| `404`  | El comprobante no existe, o su XML aún no está disponible                             | Revisar la clave de acceso                              |
-| `409`  | Conflicto con `referenciaExterna`                                                     | Ver [Reintenta sin duplicar](#4-reintenta-sin-duplicar) |
-| `429`  | Demasiadas peticiones                                                                 | Esperar y repetir                                       |
-| `500`  | Error del servidor o del SRI                                                          | Repetir con la misma `referenciaExterna`                |
+| Código | Causa                                                                                 | Qué hacer                                                   |
+| ------ | ------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `400`  | Datos inválidos, campo desconocido, código fuera de catálogo o emisor sin certificado | Corregir. Repetir igual dará el mismo error                 |
+| `401`  | Key inválida, revocada o vencida, o enviada junto con `Authorization`                 | Revisar la key                                              |
+| `403`  | Endpoint no permitido, ambiente distinto al de la key o emisor de otra cuenta         | Revisar la ruta, el ambiente y el RUC                       |
+| `404`  | El comprobante no existe, o su XML aún no está disponible                             | Revisar la clave de acceso                                  |
+| `409`  | Conflicto con `referenciaExterna`                                                     | Ver [Reintenta sin duplicar](#4-reintenta-sin-duplicar)     |
+| `422`  | Se omitió `emisor` y la cuenta no tiene un único emisor y punto de emisión activos    | Ver [Sin `emisor`](#sin-emisor-el-configurado-en-la-cuenta) |
+| `429`  | Demasiadas peticiones                                                                 | Esperar y repetir                                           |
+| `500`  | Error del servidor o del SRI                                                          | Repetir con la misma `referenciaExterna`                    |
 
 Límites por key: 10 facturas por minuto y, en los demás endpoints, 100 peticiones por minuto salvo que el servidor configure otro valor.
 

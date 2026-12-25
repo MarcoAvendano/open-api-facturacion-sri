@@ -6,7 +6,7 @@ Branch: `feat/catalogo-api` (current; no new branches, no push).
 ## Specs
 
 - **S1 Emisor from the key.** User: "El sistema de facturacion ya configura previamente un emisor que se relaciona a traves del api key, no necesitamos configurarlo aca." In `POST /sri/emitir/factura`, with an API key, `emisor` is optional. When omitted, the API completes every issuer field from the tenant's active issuer, and the establishment (with its address as `dirEstablecimiento`) and emission point from its only active emission point (of an active establishment).
-  - No issuer, no active point, or more than one: 400 with a clear Spanish message, nothing issued, no sequence consumed. With several points the message asks to send `emisor`.
+  - No issuer, no active point, or more than one: 422 (the request is fine, the account is not) with a clear Spanish message, nothing issued, no sequence consumed. With several points the message asks to send `emisor`.
   - Sending `emisor` keeps working exactly as today, with key or JWT. With JWT, omitting it is still a 400 validation error.
 - **S2 Idempotency holds.** With `emisor` omitted, repeating the same body with the same `referenciaExterna` is the same request even if the issuer data was edited in between; uniqueness stays per issuer, environment and type. Tenant and environment checks still apply. Sync and queued emission both work.
 - **S3 SRI timeout.** `SRI_RECEPCION_TIMEOUT_MS` and `SRI_AUTORIZACION_TIMEOUT_MS` (already read by configuration, never used) really bound each SOAP call, including loading the WSDL. A reception timeout behaves as today's "no answer" (stored `PENDIENTE`); an authorization timeout behaves as today's failed authorization query.
@@ -25,3 +25,4 @@ Branch: `feat/catalogo-api` (current; no new branches, no push).
 - L1 (user, verbatim): "El sistema de facturacion ya configura previamente un emisor que se relaciona a traves del api key, no necesitamos configurarlo aca."
 - L2 (user choice): "Modificar la API de facturación": "La API completa el emisor desde la key; también agrego timeout al SRI y sincronización de pendientes. Autoriza cambios en open-api-facturacion-sri".
 - L3 Independent verification of `589af06..02b9811`: S1-S5 met. Defect D1 (repeating `sincronizar` on a rejected document notified again) fixed with a test that failed first; a cross-tenant 403 test was added. Accepted: bulk sync over `AUTORIZADO` documents no longer repeats `comprobante.autorizado`.
+- L4 The consumer must tell a wrong account from wrong data to never rebuild an invoice that may exist: the issuer resolution errors answer 422 instead of 400. JSON body limit raised to 1 MB: a 500-line factura exceeds Express's 100 KB.
