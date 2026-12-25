@@ -24,3 +24,4 @@ Branch: `feat/catalogo-api` (current; no new branches, no push).
 
 - L1 (user, verbatim): "El sistema de facturacion ya configura previamente un emisor que se relaciona a traves del api key, no necesitamos configurarlo aca."
 - L2 (user choice): "Modificar la API de facturación": "La API completa el emisor desde la key; también agrego timeout al SRI y sincronización de pendientes. Autoriza cambios en open-api-facturacion-sri".
+- L3 Independent verification of `589af06..02b9811`: S1-S5 met. Defect D1 (repeating `sincronizar` on a rejected document notified again) fixed with a test that failed first; a cross-tenant 403 test was added. Accepted: bulk sync over `AUTORIZADO` documents no longer repeats `comprobante.autorizado`.

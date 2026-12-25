@@ -1,5 +1,11 @@
 // Las respuestas HTTP y las filas de SQL directo llegan sin tipo
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
+import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { UserRole } from '../../src/modules/auth/dto/auth.dto';
+import { EmisoresRepository } from '../../src/modules/emisores/emisores.repository';
+import { EmisoresService } from '../../src/modules/emisores/emisores.service';
+import { token } from './catalogo-app';
 import { connectTestDatabase, type TestDatabase } from './connect';
 import {
   conEstado,
@@ -97,6 +103,22 @@ describe('POST /sri/comprobantes/:claveAcceso/sincronizar', () => {
     expect((await fila()).estado).toBe('NO AUTORIZADO');
   });
 
+  it('repetir sobre un NO AUTORIZADO no lo guarda ni avisa otra vez', async () => {
+    const aviso = jest.fn();
+    t.app.get(EventEmitter2).on('comprobante.rechazado', aviso);
+    delSri({ estado: 'NO AUTORIZADO' });
+    await sincronizar().expect(200);
+    const antes = await fila();
+    const res = await sincronizar().expect(200);
+
+    expect(res.body).toMatchObject({
+      estado: 'NO AUTORIZADO',
+      actualizado: false,
+    });
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(await fila()).toEqual(antes);
+  });
+
   it('si el SRI no tiene el comprobante no cambia nada y lo dice', async () => {
     delSri();
     const antes = await fila();
@@ -167,6 +189,28 @@ describe('POST /sri/comprobantes/:claveAcceso/sincronizar', () => {
     t.sri.autorizarComprobante.mockRejectedValue(new Error('timeout'));
     const antes = await fila();
     await sincronizar().expect(500);
+    expect(await fila()).toEqual(antes);
+  });
+
+  // Al final: reemplaza el control de acceso simulado por el real
+  it('403 para otro tenant, sin consultar al SRI', async () => {
+    const servicio: object = t.app.get(EmisoresService);
+    Reflect.deleteProperty(servicio, 'validateRucAccess');
+    Object.setPrototypeOf(servicio, EmisoresService.prototype);
+    Object.assign(servicio, {
+      repository: t.app.get(EmisoresRepository),
+      logger: new Logger('test'),
+    });
+    const antes = await fila();
+    await t.http
+      .post(`/sri/comprobantes/${clave}/sincronizar`)
+      .set(
+        'Authorization',
+        token(UserRole.ADMIN, '00000000-0000-0000-0000-00000000000b'),
+      )
+      .expect(403);
+
+    expect(t.sri.autorizarComprobante).not.toHaveBeenCalled();
     expect(await fila()).toEqual(antes);
   });
 });

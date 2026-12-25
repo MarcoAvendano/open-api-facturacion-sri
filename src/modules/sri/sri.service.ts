@@ -932,6 +932,8 @@ export class SriService {
       tipoComprobante: string;
       secuencial: string;
       fechaEmision: string | Date;
+      /** Si es el que responde el SRI, un rechazo no se guarda ni se avisa otra vez. */
+      estadoActual?: string;
     },
     respuesta: SriAutorizacionResponse,
   ): Promise<{ auth?: SriAutorizacion; actualizado: boolean }> {
@@ -983,7 +985,10 @@ export class SriService {
       return { auth, actualizado: true };
     }
 
-    if (!['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'].includes(estado)) {
+    if (
+      estado === comp.estadoActual ||
+      !['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'].includes(estado)
+    ) {
       return { auth, actualizado: false };
     }
     const { cambio } = await this.guardarResultadoSri(
@@ -1030,6 +1035,7 @@ export class SriService {
           tipoComprobante: comprobante.tipo_comprobante,
           secuencial: comprobante.secuencial,
           fechaEmision: comprobante.fecha_emision,
+          estadoActual: estadoAnterior,
         },
         await this.sriSoapClient.autorizarComprobante(claveAcceso),
       ));
