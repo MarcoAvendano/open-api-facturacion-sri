@@ -13,6 +13,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EmisorDto, CampoAdicionalDto } from './common.dto';
+import { ReferenciaExterna } from './referencia-externa';
 import { Ambiente, TipoEmision } from '../constants';
 
 /**
@@ -190,10 +191,13 @@ export class SujetoRetenidoDto {
  * DTO para crear un Comprobante de Retención
  */
 export class CreateRetencionDto {
+  @ReferenciaExterna()
+  referenciaExterna?: string;
+
   @ApiPropertyOptional({
-    description: 'Ambiente de emisión',
+    description:
+      'Ambiente SRI: 1 pruebas, 2 producción. Por defecto, el de la API key o, sin key, el del emisor',
     enum: Ambiente,
-    default: Ambiente.PRUEBAS,
   })
   @IsOptional()
   @IsEnum(Ambiente)
@@ -293,4 +297,9 @@ export class RetencionResponseDto {
 
   @ApiPropertyOptional({ description: 'Mensajes del SRI' })
   mensajes?: any[];
+
+  @ApiPropertyOptional({
+    description: 'La referencia externa ya se había emitido (200)',
+  })
+  duplicado?: boolean;
 }

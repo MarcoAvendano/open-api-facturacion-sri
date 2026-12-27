@@ -113,11 +113,13 @@ Códigos oficiales utilizados en la facturación electrónica de Ecuador.
 
 ## Endpoints de Catálogos
 
+Requieren JWT o API key.
+
 ```bash
-GET /sri/catalogos/tipos-identificacion
-GET /sri/catalogos/tipos-comprobante
-GET /sri/catalogos/formas-pago
-GET /sri/catalogos/tarifas-iva
-GET /sri/catalogos/motivos-traslado
-GET /sri/catalogos/tipos-retencion
+GET /catalogos/impuestos              # IVA, ICE e IRBPNR
+GET /catalogos/retenciones            # retenciones de renta e IVA
+GET /catalogos/formas-pago
+GET /catalogos/tipos-identificacion
+GET /catalogos/documentos-sustento
+GET /catalogos/motivos-traslado
 ```

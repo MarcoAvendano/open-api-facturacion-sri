@@ -21,10 +21,19 @@ Almacena información de los contribuyentes emisores.
 | `obligado_contabilidad`  | BOOLEAN     | Obligado a contabilidad     |
 | `contribuyente_especial` | VARCHAR     | Nro. contribuyente especial |
 | `activo`                 | BOOLEAN     | Estado activo               |
+| `logo`                   | BYTEA       | Imagen del logo, opcional   |
+| `logo_tipo`              | VARCHAR(20) | `image/png` o `image/jpeg`  |
 
-Un RUC pertenece a un solo emisor, y un emisor a un solo tenant. Un emisor sin
-tenant solo es accesible para SUPERADMIN, que puede asignarlo una vez con
-`PUT /emisores/:id` (`tenantId`).
+Un RUC pertenece a un solo emisor, y un tenant tiene un solo emisor, activo o
+inactivo (`emisores_tenant_id_key`). Un emisor sin tenant no cuenta y solo es
+accesible para SUPERADMIN, que puede asignarlo una vez con `PUT /emisores/:id`
+(`tenantId`). En bases anteriores:
+`database/actualizaciones/emisor-unico-por-tenant.sql`.
+
+El logo se guarda en la base: `logo` y `logo_tipo` son ambos nulos o ambos con
+valor (`emisores_logo_check`). Se gestiona con `PUT`, `GET` y `DELETE
+/emisores/:id/logo` y se imprime en el RIDE, ajustado a 180 × 60 px sin
+deformarlo. En bases anteriores: `database/actualizaciones/logo-emisor.sql`.
 
 ---
 
@@ -40,6 +49,25 @@ Puntos de emisión por establecimiento.
 | `punto_emision`   | VARCHAR(3) | Código punto emisión   |
 | `direccion`       | TEXT       | Dirección del local    |
 | `activo`          | BOOLEAN    | Estado activo          |
+
+---
+
+### `secuenciales`
+
+Último número usado por punto de emisión, tipo de comprobante y ambiente
+(`secuenciales_punto_tipo_ambiente_key`).
+
+| Columna             | Tipo       | Descripción                      |
+| ------------------- | ---------- | -------------------------------- |
+| `id`                | UUID       | Identificador único              |
+| `punto_emision_id`  | UUID       | FK a puntos_emision              |
+| `tipo_comprobante`  | VARCHAR(2) | Código tipo (01, 04, 05, 06, 07) |
+| `ultimo_secuencial` | INTEGER    | Último número usado              |
+| `updated_at`        | TIMESTAMPTZ | Última modificación             |
+| `ambiente`          | VARCHAR(1) | 1=Pruebas, 2=Producción          |
+
+En bases anteriores: `database/actualizaciones/secuenciales-por-ambiente.sql`,
+con la API detenida. Copia cada contador a ambos ambientes.
 
 ---
 
@@ -172,6 +200,25 @@ Invitaciones de un solo uso para crear usuarios. El token completo no se guarda.
 | `created_at`  | TIMESTAMPTZ  | Creación                                             |
 
 ---
+
+### `clientes` y `productos`
+
+Catálogo de cada tenant. Se dan de baja (`estado`), nunca se borran. `origen` es `PORTAL` o `API`.
+
+| Tabla | Único por | Campos |
+|-------|-----------|--------|
+| `clientes` | `tenant_id`, `tipo_identificacion`, `identificacion` | `razon_social`, `direccion`, `email`, `telefono`. Nunca tipo `07` |
+| `productos` | `tenant_id`, `codigo` | `codigo_auxiliar`, `nombre`, `precio` (sin IVA), `codigo_porcentaje_iva` |
+
+`comprobantes.receptor_id` y `comprobante_detalles.producto_id` apuntan a ellos (`ON DELETE SET NULL`). El comprobante conserva su propia copia de los datos, que es el documento legal. `comprobantes.tipo_sistema_externo` es `API` si se emitió con API key.
+
+En bases anteriores: `database/actualizaciones/catalogo-clientes-productos.sql`.
+
+### `referencias_externas`
+
+Reserva de cada `referenciaExterna`, única por `emisor_id`, `ambiente`, `tipo_comprobante` y `referencia`. `hash` resume los datos del pedido y `clave_acceso` se guarda antes de contactar al SRI. El valor queda además en `comprobantes.id_referencia_externa`.
+
+En bases anteriores: `database/actualizaciones/referencia-externa.sql`.
 
 ## Diagrama ER
 

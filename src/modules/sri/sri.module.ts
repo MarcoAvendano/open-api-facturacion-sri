@@ -23,18 +23,25 @@ import {
 } from './services';
 import { SriRepositoryService } from './services/sri-repository.service';
 import { XmlStorageService } from './services/xml-storage.service';
+import { VinculosModule } from '../vinculos/vinculos.module';
 import { EmisoresModule } from '../emisores/emisores.module';
+import { PuntosEmisionModule } from '../puntos-emision/puntos-emision.module';
+import { EmisorDeTenantService } from './services/emisor-de-tenant.service';
 import { EventOwnerModule } from '../../common/events/event-owner.module';
 import { PdfModule } from '../pdf/pdf.module';
 import { TemplateModule } from '../template/template.module';
 import { SriEmisionProcessor } from './processors/sri-emision.processor';
 import { RideService } from './services/ride.service';
+import { ReferenciaExternaService } from './referencias/referencia-externa.service';
+import { ReferenciasRepository } from './referencias/referencias.repository';
 
 @Module({
   imports: [
     ConfigModule,
     EmisoresModule,
+    PuntosEmisionModule,
     EventOwnerModule,
+    VinculosModule,
     PdfModule,
     TemplateModule,
     BullModule.registerQueue({ name: 'sri-emision' }),
@@ -49,6 +56,8 @@ import { RideService } from './services/ride.service';
     RetencionService,
     GuiaRemisionService,
     SriRepositoryService,
+    ReferenciaExternaService,
+    ReferenciasRepository,
     AnulacionesRepository,
     XmlStorageService,
     ClaveAccesoService,
@@ -61,6 +70,7 @@ import { RideService } from './services/ride.service';
     CatalogosVigentesRepository,
     SriEmisionProcessor,
     RideService,
+    EmisorDeTenantService,
   ],
   exports: [
     SriService,

@@ -4,8 +4,9 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
-import type { EmisoresUpdate } from '../../database/schema';
+import type { EmisoresInsert, EmisoresUpdate } from '../../database/schema';
 import { EmisoresRepository, type EmisorPublico } from './emisores.repository';
 import {
   CreateEmisorDto,
@@ -15,11 +16,19 @@ import {
   PaginatedEmisoresResponseDto,
   EmisorEstado,
 } from './dto';
+import { tipoDeLogo } from './logo';
 import * as forge from 'node-forge';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
 
 const EMISOR_DE_OTRO_TENANT = 'El emisor ya pertenece a otro tenant';
+const TENANT_CON_EMISOR = 'El tenant ya tiene un emisor';
+
+/** Violación del índice único indicado. */
+const esDuplicado = (
+  error: { code?: string; constraint?: string },
+  constraint: string,
+) => error.code === '23505' && error.constraint === constraint;
 
 @Injectable()
 export class EmisoresService {
@@ -232,7 +241,7 @@ export class EmisoresService {
       );
     }
 
-    const nuevo = {
+    const nuevo: EmisoresInsert = {
       ruc: dto.ruc,
       razon_social: dto.razonSocial,
       nombre_comercial: dto.nombreComercial || null,
@@ -247,13 +256,19 @@ export class EmisoresService {
     };
     const created = await this.repository
       .create(nuevo)
-      .catch((error: { code?: string; constraint?: string }) => {
-        // Otra petición creó el RUC después de la comprobación
-        if (error.code === '23505' && error.constraint === 'emisores_ruc_key') {
+      .catch(async (error: { code?: string; constraint?: string }) => {
+        const sinCupo = esDuplicado(error, 'emisores_tenant_id_key');
+        // Otra petición creó el RUC después de la comprobación. Si además
+        // ocupó el tenant, PostgreSQL puede informar solo esto último
+        if (
+          esDuplicado(error, 'emisores_ruc_key') ||
+          (sinCupo && (await this.findByRuc(dto.ruc)))
+        ) {
           throw new BadRequestException(
             `Ya existe un emisor con RUC ${dto.ruc}`,
           );
         }
+        if (sinCupo) throw new ConflictException(TENANT_CON_EMISOR);
         throw error;
       });
 
@@ -308,7 +323,15 @@ export class EmisoresService {
     tenantId: string,
     changes: EmisoresUpdate,
   ): Promise<void> {
-    if (await this.repository.asignarTenant(id, tenantId, changes)) return;
+    const asignado = await this.repository
+      .asignarTenant(id, tenantId, changes)
+      .catch((error: { code?: string; constraint?: string }) => {
+        if (esDuplicado(error, 'emisores_tenant_id_key')) {
+          throw new ConflictException(TENANT_CON_EMISOR);
+        }
+        throw error;
+      });
+    if (asignado) return;
 
     // No se escribió nada: se averigua por qué
     const actual = await this.findOne(id);
@@ -380,6 +403,32 @@ export class EmisoresService {
     return this.findOne(id);
   }
 
+  async saveLogo(id: string, archivo: Buffer): Promise<EmisorResponseDto> {
+    const tipo = tipoDeLogo(archivo);
+    if (!tipo) {
+      throw new BadRequestException('El logo debe ser una imagen PNG o JPEG');
+    }
+    await this.repository.update(id, { logo: archivo, logo_tipo: tipo });
+
+    this.logger.log(`Logo cargado para emisor: ${id}`);
+    return this.findOne(id);
+  }
+
+  async getLogo(id: string): Promise<{ contenido: Buffer; tipo: string }> {
+    const fila = await this.repository.findLogo(id);
+    if (!fila?.logo || !fila.logo_tipo) {
+      throw new NotFoundException('El emisor no tiene logo');
+    }
+    return { contenido: fila.logo, tipo: fila.logo_tipo };
+  }
+
+  async deleteLogo(id: string): Promise<EmisorResponseDto> {
+    await this.repository.update(id, { logo: null, logo_tipo: null });
+
+    this.logger.log(`Logo eliminado para emisor: ${id}`);
+    return this.findOne(id);
+  }
+
   private extractCertificateInfo(
     p12Buffer: Buffer,
     password: string,
@@ -424,6 +473,7 @@ export class EmisoresService {
       tieneCertificado: row.tiene_certificado,
       certificadoValidoHasta: row.certificado_valido_hasta?.toISOString(),
       certificadoSujeto: row.certificado_sujeto as string | undefined,
+      tieneLogo: row.tiene_logo,
       createdAt: row.created_at?.toISOString() as string,
       updatedAt: row.updated_at?.toISOString() as string,
     };

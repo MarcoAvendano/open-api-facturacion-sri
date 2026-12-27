@@ -95,6 +95,49 @@ describe('PdfService', () => {
       expect(axios.get).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      ['sin opciones', undefined, undefined, { data: { a: 1 } }],
+      [
+        'con converter y salida PDF',
+        { convertTo: 'pdf' },
+        { converter: 'C' },
+        { data: { a: 1 }, convertTo: 'pdf', converter: 'C' },
+      ],
+      [
+        'con converter y otra salida',
+        { convertTo: 'odt' },
+        { converter: 'C' },
+        { data: { a: 1 }, convertTo: 'odt' },
+      ],
+    ])('cuerpo del render %s', async (_n, configuradas, opciones, cuerpo) => {
+      configService.get.mockImplementation((key: string) => {
+        if (key === 'carboneApi') return 'http://carbone.test/api';
+        if (key === 'carboneRenderOptions') return configuradas;
+        return undefined;
+      });
+      const propio = new PdfService(
+        configService as unknown as ConfigService,
+        pdfImageService as unknown as PdfImageService,
+      );
+      (axios.post as jest.Mock)
+        .mockResolvedValueOnce({
+          data: { success: true, data: { templateId: 'tpl' } },
+        })
+        .mockResolvedValueOnce({
+          data: { success: true, data: { renderId: 'rnd' } },
+        });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { success: true } })
+        .mockResolvedValueOnce({ data: Buffer.from('pdf') });
+
+      await propio.generatePDF({ a: 1 }, '/fake/templates/ride.html', opciones);
+
+      expect((axios.post as jest.Mock).mock.calls[1]).toEqual([
+        'http://carbone.test/api/render/tpl',
+        cuerpo,
+      ]);
+    });
+
     it('should throw error when template upload fails', async () => {
       (axios.post as jest.Mock).mockResolvedValueOnce({
         data: { success: false },

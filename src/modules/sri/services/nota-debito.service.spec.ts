@@ -16,6 +16,8 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateNotaDebitoDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para NotaDebitoService.emitirNotaDebito
@@ -153,7 +155,12 @@ describe('NotaDebitoService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         NotaDebitoService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: ClaveAccesoService,
           useValue: {
@@ -294,7 +301,10 @@ describe('NotaDebitoService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirNotaDebito(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirNotaDebito(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -321,9 +331,10 @@ describe('NotaDebitoService — Emisión', () => {
       'emit',
     ]);
     expectWritesOnTx();
-    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
+    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 3)).toEqual([
       'pe-uuid-1',
       '05',
+      Ambiente.PRODUCCION,
     ]);
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000016' }),
@@ -774,9 +785,9 @@ describe('NotaDebitoService — Emisión', () => {
   });
 
   // ==========================================
-  // U-ND-16: SRI timeout → relanza error
+  // U-ND-16: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-ND-16: SRI timeout → relanza error', async () => {
+  it('U-ND-16: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirNotaDebito(createValidDto())).rejects.toThrow(
@@ -786,6 +797,11 @@ describe('NotaDebitoService — Emisión', () => {
     expect(sriSoapClient.enviarYAutorizar).toHaveBeenCalledWith(
       '<notaDebito>signed</notaDebito>',
       '0702202605092438363100110010010000000161245294015',
+    );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
     );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',

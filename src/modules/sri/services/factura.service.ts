@@ -9,6 +9,12 @@ import { SriSoapClient } from './sri-soap.client';
 import { SriRepositoryService } from './sri-repository.service';
 import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import {
+  SISTEMA_API,
+  type ContextoEmision,
+} from '../interfaces/contexto-emision';
 import { CreateFacturaDto, FacturaResponseDto } from '../dto';
 import {
   Factura,
@@ -20,6 +26,7 @@ import {
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
 import { avisarResultadoSri } from '../utils/eventos-comprobante';
+import { sinRespuestaDelSri } from '../utils/sin-respuesta';
 
 @Injectable()
 export class FacturaService {
@@ -34,13 +41,18 @@ export class FacturaService {
     private readonly xmlStorage: XmlStorageService,
     private readonly base: SriBaseService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly referencias: ReferenciaExternaService,
+    private readonly vinculos: VinculoCatalogoService,
   ) {}
 
   /**
    * Emite una factura electrónica completa: valida, genera XML, firma, envía al SRI y persiste
    * Patrón de 3 fases — nunca bloquea el pool de DB durante la llamada SOAP al SRI
    */
-  async emitirFactura(dto: CreateFacturaDto): Promise<FacturaResponseDto> {
+  async emitirFactura(
+    dto: CreateFacturaDto,
+    contexto: ContextoEmision = {},
+  ): Promise<FacturaResponseDto> {
     this.logger.log('Iniciando emisión de factura electrónica');
 
     try {
@@ -97,6 +109,7 @@ export class FacturaService {
           return this.repository.getNextSecuencial(
             puntoEmisionInfo.punto_emision_id,
             TipoComprobante.FACTURA,
+            ambiente,
             tx,
           );
         });
@@ -138,6 +151,10 @@ export class FacturaService {
         dto.emisor.ruc,
       );
 
+      if (contexto.reserva) {
+        await this.referencias.marcarEnvio(contexto.reserva, claveAcceso);
+      }
+
       // Enviar y autorizar en SRI (puede tardar 2-10 segundos — sin bloquear DB)
       let resultado: SriOperationResult;
       try {
@@ -160,21 +177,12 @@ export class FacturaService {
               tipoEmision,
               xml,
               xmlFirmado,
-              {
-                success: false,
-                claveAcceso,
-                estado: 'PENDIENTE',
-                mensajes: [
-                  {
-                    identificador: 'SRI_TIMEOUT',
-                    mensaje: (error as Error).message,
-                    tipo: 'ERROR',
-                  },
-                ],
-              },
+              sinRespuestaDelSri(claveAcceso, error),
               tx,
+              contexto,
             );
           });
+          await this.vinculos.vincular(claveAcceso);
         }
         throw error;
       }
@@ -195,8 +203,10 @@ export class FacturaService {
             xmlFirmado,
             resultado,
             tx,
+            contexto,
           );
         });
+        await this.vinculos.vincular(claveAcceso);
       }
 
       // 4. Emitir eventos para Webhooks
@@ -334,6 +344,7 @@ export class FacturaService {
     xmlFirmado: string,
     resultado: SriOperationResult,
     tx: OrmTx,
+    contexto: ContextoEmision,
   ): Promise<void> {
     try {
       // 1. Create main comprobante record
@@ -349,6 +360,8 @@ export class FacturaService {
           fecha_emision: dto.fechaEmision.split('/').reverse().join('-'),
           estado: resultado.success ? 'AUTORIZADO' : resultado.estado,
           estado_sri: resultado.estado,
+          tipo_sistema_externo: contexto.porApiKey ? SISTEMA_API : undefined,
+          id_referencia_externa: dto.referenciaExterna,
           fecha_autorizacion: resultado.fechaAutorizacion,
           numero_autorizacion: resultado.numeroAutorizacion || claveAcceso,
           total_sin_impuestos: factura.infoFactura.totalSinImpuestos,
@@ -521,6 +534,7 @@ export class FacturaService {
       totalConImpuestos,
       importeTotal,
     } = this.calculateTotales(detalles);
+    const { propina } = dto;
 
     const infoTributaria: InfoTributaria = {
       ambiente,
@@ -551,7 +565,8 @@ export class FacturaService {
       totalSinImpuestos,
       totalDescuento,
       totalConImpuestos,
-      importeTotal,
+      propina,
+      importeTotal: new Decimal(importeTotal).plus(propina ?? 0).toNumber(),
       moneda: 'DOLAR',
       pagos: dto.pagos.map((p) => ({
         formaPago: p.formaPago,
@@ -601,13 +616,17 @@ export class FacturaService {
     dtoDetalles: CreateFacturaDto['detalles'],
   ): DetalleFactura[] {
     return dtoDetalles.map((d) => {
-      const subtotal = d.cantidad * d.precioUnitario;
+      const subtotal = new Decimal(d.cantidad)
+        .times(d.precioUnitario)
+        .toNumber();
       if (d.descuento > subtotal) {
         throw new BadRequestException(
           `Descuento (${d.descuento}) no puede ser mayor al subtotal del detalle (${subtotal})`,
         );
       }
-      const precioTotalSinImpuesto = subtotal - d.descuento;
+      const precioTotalSinImpuesto = new Decimal(subtotal)
+        .minus(d.descuento)
+        .toNumber();
 
       return {
         codigoPrincipal: d.codigoPrincipal,

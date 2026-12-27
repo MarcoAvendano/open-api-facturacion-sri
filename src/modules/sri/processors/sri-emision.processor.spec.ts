@@ -7,6 +7,7 @@ import { NotaCreditoService } from '../services/nota-credito.service';
 import { NotaDebitoService } from '../services/nota-debito.service';
 import { RetencionService } from '../services/retencion.service';
 import { GuiaRemisionService } from '../services/guia-remision.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para SriEmisionProcessor
@@ -30,6 +31,7 @@ describe('SriEmisionProcessor', () => {
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         SriEmisionProcessor,
         {
           provide: FacturaService,

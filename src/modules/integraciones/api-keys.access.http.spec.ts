@@ -21,6 +21,7 @@ import { CatalogosController } from '../sri/catalogos.controller';
 import { CatalogoValidatorService } from '../sri/services/catalogo-validator.service';
 import { RideService } from '../sri/services/ride.service';
 import { SriController } from '../sri/sri.controller';
+import { EmisorDeTenantService } from '../sri/services/emisor-de-tenant.service';
 import { SriService } from '../sri/sri.service';
 import { WebhooksController } from '../webhooks/webhooks.controller';
 import { WebhooksService } from '../webhooks/webhooks.service';
@@ -51,6 +52,7 @@ const RUTAS_CLAVE: [Metodo, (c: string) => string, number][] = [
   ['get', (c) => `/sri/verificar/${c}`, 200],
   ['patch', (c) => `/sri/comprobantes/${c}/anular`, 200],
   ['post', (c) => `/sri/comprobantes/${c}/reintentar`, 200],
+  ['post', (c) => `/sri/comprobantes/${c}/sincronizar`, 200],
   ['post', (c) => `/sri/comprobantes/${c}/solicitud-anulacion`, 201],
 ];
 
@@ -84,6 +86,7 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
     'verificarEnSri',
     'anularComprobante',
     'reintentarComprobante',
+    'sincronizarComprobante',
     'crearSolicitudAnulacion',
     'responderSolicitudAnulacion',
     'consultarSolicitudAnulacion',
@@ -143,6 +146,7 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
         WebhooksController,
       ],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         ...GLOBAL_GUARDS,
         JwtStrategy,
         { provide: ConfigService, useValue: { get: () => 'secreto' } },
@@ -258,16 +262,20 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
   });
 
   describe('ambiente en la emisión', () => {
+    /** Las emisiones por key lo dicen; la vista previa no emite. */
+    const contexto = (metodo: string) =>
+      metodo === 'generarXmlPreview' ? [] : [{ porApiKey: true }];
+
     it.each(EMISIONES)(
       '%s trata ambiente null como ausente',
       async (url, metodo) => {
         await conKey('post', url, '2')
           .send({ emisor: { ruc: RUC }, ambiente: null })
           .expect((res) => expect(res.status).toBeLessThan(300));
-        expect(sri[metodo]).toHaveBeenLastCalledWith({
-          emisor: { ruc: RUC },
-          ambiente: '2',
-        });
+        expect(sri[metodo]).toHaveBeenLastCalledWith(
+          { emisor: { ruc: RUC }, ambiente: '2' },
+          ...contexto(metodo),
+        );
       },
     );
 
@@ -276,10 +284,10 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
         await conKey('post', url, ambiente)
           .send({ emisor: { ruc: RUC } })
           .expect((res) => expect(res.status).toBeLessThan(300));
-        expect(sri[metodo]).toHaveBeenLastCalledWith({
-          emisor: { ruc: RUC },
-          ambiente,
-        });
+        expect(sri[metodo]).toHaveBeenLastCalledWith(
+          { emisor: { ruc: RUC }, ambiente },
+          ...contexto(metodo),
+        );
       }
       await conKey('post', url, '2')
         .send({ emisor: { ruc: RUC }, ambiente: '2' })
@@ -300,15 +308,24 @@ describe('Acceso con API key (HTTP, guards globales)', () => {
       expect(sri[metodo]).not.toHaveBeenCalled();
     });
 
-    it.each(EMISIONES)('%s no cambia con JWT', async (url, metodo) => {
-      await conJwt('post', url)
-        .send({ emisor: { ruc: RUC } })
-        .expect((res) => expect(res.status).toBeLessThan(300));
-      expect(sri[metodo]).toHaveBeenLastCalledWith({ emisor: { ruc: RUC } });
-      await conJwt('post', url)
-        .send({ emisor: { ruc: RUC }, ambiente: '2' })
-        .expect((res) => expect(res.status).toBeLessThan(300));
-    });
+    it.each(EMISIONES)(
+      '%s con JWT toma el del emisor y respeta el explícito',
+      async (url, metodo) => {
+        emisores.validateRucAccess.mockResolvedValue({ ambiente: '2' });
+        for (const [pedido, ambiente] of [
+          [undefined, '2'],
+          ['1', '1'],
+        ]) {
+          await conJwt('post', url)
+            .send({ emisor: { ruc: RUC }, ambiente: pedido })
+            .expect((res) => expect(res.status).toBeLessThan(300));
+          expect(sri[metodo]).toHaveBeenLastCalledWith({
+            emisor: { ruc: RUC },
+            ambiente,
+          });
+        }
+      },
+    );
   });
 
   describe('rutas con clave de acceso', () => {

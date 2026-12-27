@@ -32,6 +32,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { ambienteDe } from '../emisores/ambiente-emisor';
 import { EventOwnerService } from '../../common/events/event-owner.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
@@ -44,9 +45,14 @@ import {
 import { AllowApiKey } from '../integraciones/decorators/allow-api-key.decorator';
 import type { Ambiente } from './constants';
 import { RideService } from './services/ride.service';
+import { EmisorDeTenantService } from './services/emisor-de-tenant.service';
+import type { ContextoEmision } from './interfaces/contexto-emision';
+import { DuplicadoInterceptor } from './referencias/duplicado.interceptor';
 import {
   CreateFacturaDto,
+  EmitirFacturaDto,
   FacturaResponseDto,
+  SincronizarComprobanteResponseDto,
   CreateNotaCreditoDto,
   NotaCreditoResponseDto,
   CreateNotaDebitoDto,
@@ -64,6 +70,9 @@ import {
 } from './dto/query-comprobantes.dto';
 import { RespuestaAnulacionDto } from './dto/anulacion-receptor.dto';
 
+const CONFLICTO_REFERENCIA =
+  '`referenciaExterna` usada con otros datos, o emisión en curso o de resultado incierto (con `claveAcceso` si se conoce)';
+
 @ApiTags('SRI - Facturación Electrónica')
 @ApiBearerAuth('JWT')
 @Controller('sri')
@@ -76,6 +85,7 @@ export class SriController {
     private readonly configService: ConfigService,
     private readonly rideService: RideService,
     private readonly ownerService: EventOwnerService,
+    private readonly emisorDeTenant: EmisorDeTenantService,
   ) {}
 
   /**
@@ -104,19 +114,33 @@ export class SriController {
     );
   }
 
-  /** Con API key, el comprobante se emite en el ambiente de la key. */
+  /**
+   * Sin `ambiente`, el comprobante se emite en el de la API key o, sin key, en
+   * el del emisor. Una API key no puede pedir otro.
+   */
   private async validateEmisionAccess(
-    dto: { emisor: { ruc: string }; ambiente?: Ambiente },
+    dto: { emisor?: { ruc: string }; ambiente?: Ambiente },
     user: JwtPayload,
   ): Promise<void> {
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
-    if (!user.apiKey) return;
-    dto.ambiente ||= user.apiKey.ambiente;
-    if (dto.ambiente !== user.apiKey.ambiente) {
+    // La validación del cuerpo admite omitirlo; solo la factura con key puede
+    if (!dto.emisor) {
+      throw new BadRequestException(['emisor es obligatorio']);
+    }
+    const emisor = await this.emisoresService.validateRucAccess(
+      dto.emisor.ruc,
+      user,
+    );
+    dto.ambiente ||= user.apiKey?.ambiente ?? ambienteDe(emisor);
+    if (user.apiKey && dto.ambiente !== user.apiKey.ambiente) {
       throw new ForbiddenException(
         'La API key no tiene acceso a este ambiente',
       );
     }
+  }
+
+  /** Vacío sin API key. Sale de la sesión, nunca del cuerpo. */
+  private contextoDe(user: JwtPayload): [ContextoEmision?] {
+    return user.apiKey ? [{ porApiKey: true }] : [];
   }
 
   /**
@@ -159,13 +183,15 @@ export class SriController {
 
   @Post('emitir/factura')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // 10 facturas/min por IP
   @ApiOperation({
     summary: 'Emitir factura electrónica',
     description: 'Genera, firma y envía factura al SRI',
   })
-  @ApiBody({ type: CreateFacturaDto })
+  @ApiBody({ type: EmitirFacturaDto })
   @ApiResponse({
     status: 201,
     description:
@@ -179,18 +205,33 @@ export class SriController {
     type: FacturaResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Datos inválidos' })
+  @ApiResponse({
+    status: 422,
+    description:
+      'Al omitir `emisor` con API key, no hay un único emisor y punto de emisión activos',
+  })
   async emitirFactura(
-    @Body() dto: CreateFacturaDto,
+    @Body() dto: EmitirFacturaDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
     this.logger.log(`POST /sri/emitir/factura`);
+    let [contexto] = this.contextoDe(user);
+    if (dto.emisor === undefined && user.apiKey) {
+      dto.emisor = await this.emisorDeTenant.completar(user.tenantId);
+      contexto = { ...contexto, emisorCompletado: true };
+    }
     // Validar que el RUC del emisor pertenece al tenant del usuario
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirFactura(dto);
+    return this.sriService.emitirFactura(
+      dto as CreateFacturaDto,
+      ...(contexto ? [contexto] : []),
+    );
   }
 
   @Post('emitir/nota-credito')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de crédito electrónica',
@@ -216,11 +257,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-credito`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirNotaCredito(dto);
+    return this.sriService.emitirNotaCredito(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/nota-debito')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir nota de débito electrónica',
@@ -245,11 +288,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
     this.logger.log(`POST /sri/emitir/nota-debito`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirNotaDebito(dto);
+    return this.sriService.emitirNotaDebito(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/retencion')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir comprobante de retención electrónico',
@@ -274,11 +319,13 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
     this.logger.log(`POST /sri/emitir/retencion`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirRetencion(dto);
+    return this.sriService.emitirRetencion(dto, ...this.contextoDe(user));
   }
 
   @Post('emitir/guia-remision')
   @AllowApiKey()
+  @UseInterceptors(DuplicadoInterceptor)
+  @ApiResponse({ status: 409, description: CONFLICTO_REFERENCIA })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Emitir guía de remisión electrónica',
@@ -304,7 +351,7 @@ export class SriController {
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
     this.logger.log(`POST /sri/emitir/guia-remision`);
     await this.validateEmisionAccess(dto, user);
-    return this.sriService.emitirGuiaRemision(dto);
+    return this.sriService.emitirGuiaRemision(dto, ...this.contextoDe(user));
   }
 
   @Get('autorizar/:claveAcceso')
@@ -418,7 +465,7 @@ export class SriController {
     if (user.rol !== UserRole.SUPERADMIN) {
       throw new ForbiddenException('Solo SUPERADMIN puede usar este endpoint');
     }
-    await this.emisoresService.validateRucAccess(dto.emisor.ruc, user);
+    await this.validateEmisionAccess(dto, user);
     return this.sriService.generarFacturaFirmadaDebug(dto);
   }
 
@@ -434,11 +481,24 @@ export class SriController {
       'Obtiene lista paginada de comprobantes con filtros opcionales',
   })
   @ApiResponse({ status: 200, description: 'Lista de comprobantes' })
+  @ApiResponse({
+    status: 403,
+    description: 'La API key no tiene acceso a este ambiente',
+  })
   async listarComprobantes(
     @Query() query: QueryComprobantesDto,
     @CurrentUser() user: JwtPayload,
   ): Promise<PaginatedComprobantesDto> {
     this.logger.log('GET /sri/comprobantes');
+    if (
+      user.apiKey &&
+      query.ambiente &&
+      query.ambiente !== user.apiKey.ambiente
+    ) {
+      throw new ForbiddenException(
+        'La API key no tiene acceso a este ambiente',
+      );
+    }
     const soloAmbiente = user.apiKey && { ambiente: user.apiKey.ambiente };
 
     if (user.rol !== UserRole.SUPERADMIN) {
@@ -621,6 +681,30 @@ export class SriController {
     this.logger.log(`POST /sri/comprobantes/${claveAcceso}/reintentar`);
     await this.validateClaveAccesoAccess(claveAcceso, user);
     return this.sriService.reintentarComprobante(claveAcceso);
+  }
+
+  @Post('comprobantes/:claveAcceso/sincronizar')
+  @AllowApiKey()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Actualizar un comprobante pendiente',
+    description:
+      'Consulta la autorización en el SRI y guarda el resultado, sin reenviar el XML. Si el SRI no tiene el comprobante, no cambia nada. Uno AUTORIZADO se devuelve sin consultar',
+  })
+  @ApiParam({
+    name: 'claveAcceso',
+    description: 'Clave de acceso de 49 dígitos',
+  })
+  @ApiResponse({ status: 200, type: SincronizarComprobanteResponseDto })
+  @ApiResponse({ status: 404, description: 'Comprobante no encontrado' })
+  @ApiResponse({ status: 500, description: 'No se pudo consultar al SRI' })
+  async sincronizarComprobante(
+    @Param('claveAcceso') claveAcceso: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<SincronizarComprobanteResponseDto> {
+    this.logger.log(`POST /sri/comprobantes/${claveAcceso}/sincronizar`);
+    await this.validateClaveAccesoAccess(claveAcceso, user);
+    return this.sriService.sincronizarComprobante(claveAcceso);
   }
 
   @Get('verificar/:claveAcceso')

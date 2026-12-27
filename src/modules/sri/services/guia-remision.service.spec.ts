@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateGuiaRemisionDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para GuiaRemisionService.emitirGuiaRemision
@@ -154,6 +155,7 @@ describe('GuiaRemisionService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         GuiaRemisionService,
         {
           provide: ClaveAccesoService,
@@ -299,7 +301,10 @@ describe('GuiaRemisionService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirGuiaRemision(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirGuiaRemision(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -325,9 +330,10 @@ describe('GuiaRemisionService — Emisión', () => {
       'emit',
     ]);
     expectWritesOnTx();
-    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
+    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 3)).toEqual([
       'pe-uuid-1',
       '06',
+      Ambiente.PRODUCCION,
     ]);
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000016' }),
@@ -744,9 +750,9 @@ describe('GuiaRemisionService — Emisión', () => {
   });
 
   // ==========================================
-  // U-GR-14: SRI timeout → relanza error
+  // U-GR-14: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-GR-14: SRI timeout → relanza error', async () => {
+  it('U-GR-14: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirGuiaRemision(createValidDto())).rejects.toThrow(
@@ -757,6 +763,11 @@ describe('GuiaRemisionService — Emisión', () => {
       '<guiaRemision>signed</guiaRemision>',
       '0702202606092438363100110010010000000161245294016',
     );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
+    );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',
       expect.anything(),
@@ -764,6 +775,31 @@ describe('GuiaRemisionService — Emisión', () => {
   });
 
   // ==========================================
+  it('guarda ruta y documentos del destinatario recortados a su columna', async () => {
+    const dto = createValidDto();
+    Object.assign(dto.destinatarios[0], {
+      ruta: 'r'.repeat(299) + '😀x',
+      codEstabDestino: '0021',
+      docAduaneroUnico: 'd'.repeat(25),
+      numAutDocSustento: '1'.repeat(60),
+    });
+
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '1'.repeat(49),
+      estado: 'AUTORIZADO',
+      mensajes: [],
+    });
+    await service.emitirGuiaRemision(dto);
+
+    expect(repository.createDestinatarioGuia.mock.calls[0][0]).toMatchObject({
+      ruta: 'r'.repeat(299) + '😀',
+      cod_estab_destino: '002',
+      doc_aduanero_unico: 'd'.repeat(20),
+      num_aut_doc_sustento: '1'.repeat(49),
+    });
+  });
+
   // U-GR-15: Info adicional se persiste cuando existe
   // ==========================================
   it('U-GR-15: Info adicional se persiste cuando existe en el DTO', async () => {

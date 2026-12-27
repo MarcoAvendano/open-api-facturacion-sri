@@ -81,6 +81,7 @@ describe('Rutas que admiten API key', () => {
         'GET /sri/autorizar/:claveAcceso',
         'GET /sri/verificar/:claveAcceso',
         'POST /sri/comprobantes/:claveAcceso/reintentar',
+        'POST /sri/comprobantes/:claveAcceso/sincronizar',
         'PATCH /sri/comprobantes/:claveAcceso/anular',
         'POST /sri/comprobantes/:claveAcceso/solicitud-anulacion',
         'POST /sri/anulaciones/:solicitudId/responder',

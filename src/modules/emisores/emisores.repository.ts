@@ -22,7 +22,7 @@ import {
   type EmisoresUpdate,
 } from '../../database/schema';
 
-/** Lo que se puede mostrar de un emisor: sin el P12 ni las contraseñas. */
+/** Lo que se puede mostrar de un emisor: sin P12, contraseñas ni logo. */
 const columnasPublicas = {
   id: emisores.id,
   ruc: emisores.ruc,
@@ -39,14 +39,15 @@ const columnasPublicas = {
   tiene_certificado: sql<boolean>`${emisores.certificado_p12} IS NOT NULL`,
   certificado_valido_hasta: emisores.certificado_valido_hasta,
   certificado_sujeto: emisores.certificado_sujeto,
+  tiene_logo: sql<boolean>`${emisores.logo} IS NOT NULL`,
   created_at: emisores.created_at,
   updated_at: emisores.updated_at,
 };
 
 export type EmisorPublico = Pick<
   EmisoresSelect,
-  Exclude<keyof typeof columnasPublicas, 'tiene_certificado'>
-> & { tiene_certificado: boolean };
+  Exclude<keyof typeof columnasPublicas, 'tiene_certificado' | 'tiene_logo'>
+> & { tiene_certificado: boolean; tiene_logo: boolean };
 
 const sinCertificado = {
   certificado_p12: null,
@@ -142,6 +143,17 @@ export class EmisoresRepository {
 
   async findByRuc(ruc: string): Promise<EmisorPublico | undefined> {
     const rows = await this.selectPublico().where(eq(emisores.ruc, ruc));
+    return rows[0];
+  }
+
+  /** Los bytes del logo: solo para descargarlo y para el RIDE. */
+  async findLogo(
+    id: string,
+  ): Promise<Pick<EmisoresSelect, 'logo' | 'logo_tipo'> | undefined> {
+    const rows = await this.db.orm
+      .select({ logo: emisores.logo, logo_tipo: emisores.logo_tipo })
+      .from(emisores)
+      .where(eq(emisores.id, id));
     return rows[0];
   }
 

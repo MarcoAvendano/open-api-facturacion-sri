@@ -12,7 +12,7 @@ import {
   IsUUID,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type, Transform } from 'class-transformer';
+import { Transform } from 'class-transformer';
 
 // Enums estrictos para ambiente y estado
 export enum EmisorAmbiente {
@@ -238,6 +238,11 @@ export class EmisorResponseDto {
 
   @ApiPropertyOptional()
   certificadoSujeto?: string;
+
+  @ApiProperty({
+    description: 'Los bytes se piden a GET /emisores/:id/logo',
+  })
+  tieneLogo: boolean;
 
   @ApiProperty()
   createdAt: string;

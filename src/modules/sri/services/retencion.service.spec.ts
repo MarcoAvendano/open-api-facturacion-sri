@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateRetencionDto } from '../dto';
 import { TipoIdentificacion, Ambiente } from '../constants';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para RetencionService.emitirRetencion
@@ -160,6 +161,7 @@ describe('RetencionService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         RetencionService,
         {
           provide: ClaveAccesoService,
@@ -300,7 +302,10 @@ describe('RetencionService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirRetencion(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirRetencion(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -325,9 +330,10 @@ describe('RetencionService — Emisión', () => {
       'emit',
     ]);
     expectWritesOnTx();
-    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 2)).toEqual([
+    expect(repository.getNextSecuencial.mock.calls[0].slice(0, 3)).toEqual([
       'pe-uuid-1',
       '07',
+      Ambiente.PRODUCCION,
     ]);
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
       expect.objectContaining({ secuencial: '000000016' }),
@@ -787,9 +793,9 @@ describe('RetencionService — Emisión', () => {
   });
 
   // ==========================================
-  // U-RET-16: SRI timeout → relanza error
+  // U-RET-16: SRI timeout → guarda PENDIENTE y relanza error
   // ==========================================
-  it('U-RET-16: SRI timeout → relanza error', async () => {
+  it('U-RET-16: SRI timeout → guarda PENDIENTE y relanza error', async () => {
     sriSoapClient.enviarYAutorizar.mockRejectedValue(new Error('SRI timeout'));
 
     await expect(service.emitirRetencion(createValidDto())).rejects.toThrow(
@@ -800,6 +806,11 @@ describe('RetencionService — Emisión', () => {
       '<retencion>signed</retencion>',
       '0702202607092438363100110010010000000161245294017',
     );
+    // Queda guardado para sincronizarlo después
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: 'PENDIENTE' }),
+      expect.anything(),
+    );
     expect(eventEmitter.emit).not.toHaveBeenCalledWith(
       'comprobante.autorizado',
       expect.anything(),
@@ -807,6 +818,20 @@ describe('RetencionService — Emisión', () => {
   });
 
   // ==========================================
+  it('guarda el período fiscal', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '1'.repeat(49),
+      estado: 'AUTORIZADO',
+      mensajes: [],
+    });
+    await service.emitirRetencion(createValidDto());
+
+    expect(repository.createComprobante.mock.calls[0][0]).toMatchObject({
+      periodo_fiscal: '01/2026',
+    });
+  });
+
   // U-RET-17: Info adicional se persiste cuando existe
   // ==========================================
   it('U-RET-17: Info adicional se persiste cuando existe en el DTO', async () => {

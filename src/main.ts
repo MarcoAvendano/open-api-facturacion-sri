@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { existsSync } from 'fs';
 import helmet from 'helmet';
@@ -20,7 +21,9 @@ function detectEnvFile(): string {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Una factura de 500 líneas supera los 100 KB que Express admite por defecto
+  app.useBodyParser('json', { limit: '1mb' });
   const configService = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
   const nodeEnv = configService.get<string>('nodeEnv') || 'development';
@@ -102,6 +105,8 @@ Los sistemas externos pueden usar una API key en \`X-API-Key\` en las rutas de f
         'Emisión y gestión de comprobantes electrónicos (Facturas, NC, ND, Retenciones, Guías)',
       )
       .addTag('Emisores', 'Gestión de empresas emisoras de documentos')
+      .addTag('Clientes', 'Clientes guardados del tenant (solo JWT)')
+      .addTag('Productos', 'Productos guardados del tenant (solo JWT)')
       .addTag(
         'Emisores - Puntos de Emisión',
         'Gestión de puntos de emisión (cajas/sucursales)',

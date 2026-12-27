@@ -79,7 +79,7 @@ La mayoría de soluciones de facturación electrónica para Ecuador son librerí
 ### Firma y Seguridad
 - 🔐 **Firma XAdES-BES** con certificado P12 — estándar oficial del SRI
 - 🔑 **Autenticación JWT** con roles (`SUPERADMIN`, `ADMIN`, `USER`)
-- 🔌 **API keys por tenant** para conectar sistemas externos sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md)
+- 🔌 **API keys por tenant** para conectar sistemas externos sin JWT. Ver la [guía de integración](./docs/integracion-api-key.md) y [docs/integraciones.md](./docs/integraciones.md)
 - 🔄 **Rotación de Refresh Tokens** — sesiones seguras
 - 🛡️ **Cifrado AES-256** para datos sensibles (passwords de certificados, tokens)
 
@@ -138,6 +138,11 @@ psql -U postgres -d tu_db -f database/init.sql
 #   database/actualizaciones/ruc-unico.sql
 #   database/actualizaciones/api-keys.sql
 #   database/actualizaciones/invitaciones.sql
+#   database/actualizaciones/emisor-unico-por-tenant.sql
+#   database/actualizaciones/secuenciales-por-ambiente.sql   (con la API detenida)
+#   database/actualizaciones/logo-emisor.sql
+#   database/actualizaciones/catalogo-clientes-productos.sql
+#   database/actualizaciones/referencia-externa.sql
 
 # 5. Iniciar en modo desarrollo
 pnpm run start:dev
@@ -314,6 +319,37 @@ POST /sri/factura/emitir
 | `POST` | `/sri/sincronizar` | Sincronizar comprobantes pendientes |
 | `POST` | `/sri/comprobantes/:clave/reintentar` | Reintentar comprobante fallido |
 | `PATCH` | `/sri/comprobantes/:clave/anular` | Anular comprobante localmente |
+
+### Logo del emisor
+
+| Método | Endpoint | Descripción |
+| ------ | -------- | ----------- |
+| `PUT` | `/emisores/:id/logo` | Subir o reemplazar (campo `logo`, PNG o JPEG hasta 1 MB) *(ADMIN o SUPERADMIN)* |
+| `GET` | `/emisores/:id/logo` | Descargar la imagen *(usuarios del tenant; sin API key)* |
+| `DELETE` | `/emisores/:id/logo` | Quitar *(ADMIN o SUPERADMIN)* |
+
+El logo se imprime en el RIDE.
+
+### Clientes y productos
+
+Catálogo de cada tenant. Solo con JWT: las API keys reciben 403. `ADMIN` y `USER` listan, crean y editan; solo `ADMIN` da de baja y reactiva.
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/clientes`, `/productos` | Lista con `q`, `estado` (sin él, solo `ACTIVO`), `origen`, `page` y `limit` (20, máximo 100) |
+| `GET` | `/clientes/:id`, `/productos/:id` | Obtener |
+| `POST` | `/clientes`, `/productos` | Crear. 409 con `id` y `estado` si ya existe, aunque esté inactivo |
+| `PATCH` | `/clientes/:id`, `/productos/:id` | Editar; `null` borra un dato opcional. La identificación y el código no cambian |
+| `DELETE` | `/clientes/:id`, `/productos/:id` | Baja lógica |
+| `POST` | `/clientes/:id/reactivar`, `/productos/:id/reactivar` | Reactivar |
+
+Cada comprobante conserva su propia copia de los datos y además se vincula solo, por identificación o código, sin modificar el catálogo:
+
+- Clientes en facturas, notas de crédito y de débito; productos en facturas y notas de crédito. Consumidor final nunca es un cliente.
+- Lo que no existe se crea solo si el comprobante es de producción y está `AUTORIZADO`, también si se autoriza después. Un producto nuevo, además, solo si se emitió con API key.
+- Un fallo del catálogo nunca impide una emisión.
+
+Las cinco rutas de emisión admiten `referenciaExterna` para repetir un pedido sin emitir dos veces: ver [docs/integraciones.md](./docs/integraciones.md#reintentos-seguros-referenciaexterna).
 
 ### Catálogos SRI
 
@@ -504,8 +540,8 @@ El sistema incluye seguridad JWT con tres niveles de acceso:
 | Rol | Permisos |
 |-----|----------|
 | `SUPERADMIN` | Acceso total. Crea tenants y usuarios. |
-| `ADMIN` | Gestiona su tenant: emisores, comprobantes, webhooks. |
-| `USER` | Emite comprobantes dentro de su tenant. |
+| `ADMIN` | Gestiona su tenant: su emisor (uno solo), puntos de emisión, secuenciales, certificado, logo, comprobantes y webhooks. |
+| `USER` | Consulta y emite comprobantes dentro de su tenant. No modifica el emisor, sus puntos de emisión, secuenciales, certificado ni logo. |
 
 ### Credenciales iniciales
 

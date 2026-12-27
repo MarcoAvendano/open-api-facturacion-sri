@@ -1,233 +1,267 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="UTF-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; font-size: 9px; color: #1a1a1a; }
-  .ride-container { width: 100%; max-width: 800px; margin: 0 auto; }
-
-  /* Header */
-  .header { display: flex; justify-content: space-between; border: 2px solid #1a3a5c; padding: 10px; margin-bottom: 4px; background: #f8f9fa; }
-  .header-left { width: 58%; }
-  .header-right { width: 40%; text-align: right; border-left: 1px solid #ccc; padding-left: 8px; }
-  .emisor-name { font-size: 13px; font-weight: bold; color: #1a3a5c; margin-bottom: 3px; text-transform: uppercase; }
-  .emisor-info { font-size: 8px; line-height: 1.5; color: #444; }
-  .emisor-info strong { color: #1a3a5c; }
-  .ride-title { font-size: 14px; font-weight: bold; color: #1a3a5c; text-align: center; margin-bottom: 2px; letter-spacing: 2px; }
-  .doc-type { font-size: 11px; font-weight: bold; text-align: center; margin-bottom: 4px; text-transform: uppercase; color: #333; }
-  .doc-info { font-size: 8px; text-align: right; line-height: 1.6; color: #333; }
-  .doc-info strong { color: #1a3a5c; }
-  .ambiente-badge { display: inline-block; padding: 2px 8px; font-size: 7px; font-weight: bold; border: 1px solid #1a3a5c; border-radius: 3px; color: #1a3a5c; margin-top: 2px; }
-
-  /* Sections */
-  .section { border: 1px solid #ccc; margin-bottom: 4px; }
-  .section-title { font-size: 8px; font-weight: bold; background: #1a3a5c; color: #fff; padding: 3px 8px; text-transform: uppercase; letter-spacing: 0.5px; }
-  .section-body { padding: 6px 8px; }
-  .info-grid { display: flex; flex-wrap: wrap; }
-  .info-item { width: 50%; font-size: 8px; line-height: 1.8; padding-right: 5px; }
-  .info-item.full { width: 100%; }
-  .info-label { font-weight: bold; color: #1a3a5c; }
-
-  /* Details table */
-  table { width: 100%; border-collapse: collapse; }
-  th { background: #1a3a5c; color: #fff; padding: 4px 3px; font-size: 7px; font-weight: bold; text-align: center; text-transform: uppercase; border: 1px solid #1a3a5c; }
-  td { border: 1px solid #ddd; padding: 3px; font-size: 8px; }
-  .detalles-table td { vertical-align: top; }
-  .text-right { text-align: right; }
-  .text-center { text-align: center; }
-
-  /* Impuestos within detail */
-  .imp-detalle { font-size: 7px; color: #666; margin-top: 2px; line-height: 1.3; }
-  .imp-detalle span { display: inline-block; margin-right: 6px; }
-
-  /* Totals */
-  .totals-wrapper { display: flex; justify-content: space-between; margin-top: 4px; gap: 4px; }
-  .payments-box { width: 48%; border: 1px solid #ccc; }
-  .totals-box { width: 48%; }
-  .totals-table th { font-size: 7px; padding: 3px; }
-  .totals-table td { font-size: 8px; padding: 2px 5px; }
-  .totals-table .total-row { font-weight: bold; font-size: 10px; border-top: 2px solid #1a3a5c; background: #f0f4f8; }
-  .totals-table .total-row td { padding: 4px 5px; }
-
-  /* Info adicional */
-  .info-adicional { font-size: 8px; line-height: 1.6; }
-  .info-adicional-item { display: block; padding: 1px 0; }
-  .info-adicional-item strong { color: #1a3a5c; }
-
-  /* Footer */
-  .footer { margin-top: 6px; text-align: center; font-size: 7px; line-height: 1.6; color: #333; }
-  .footer-box { border: 1px solid #ccc; padding: 6px; margin: 0 auto; max-width: 500px; }
-  .clave-acceso-label { font-weight: bold; color: #1a3a5c; font-size: 8px; }
-  .clave-acceso-num { font-size: 9px; font-family: 'Courier New', monospace; letter-spacing: 1px; word-break: break-all; margin: 3px 0; }
-  .footer-line { margin: 2px 0; }
-  .estado-badge { display: inline-block; padding: 2px 10px; font-weight: bold; font-size: 8px; border: 1px solid; border-radius: 3px; }
-  .estado-AUTORIZADO { color: #1a8a3a; border-color: #1a8a3a; background: #e8f5e9; }
-  .estado-DEVUELTA { color: #c62828; border-color: #c62828; background: #ffebee; }
-  .estado-PENDIENTE { color: #f57f17; border-color: #f57f17; background: #fff8e1; }
-  .estado-RECHAZADO { color: #c62828; border-color: #c62828; background: #ffebee; }
-
-  .qr-placeholder { margin-top: 5px; font-size: 7px; color: #999; }
-</style>
+  <meta charset="UTF-8" />
+  <title>RIDE - Comprobante Electrónico</title>
+  <style>
+    @page { size: A4; margin: 10mm; }
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; }
+    html, body { margin: 0; padding: 0; }
+    body { padding: 0 1px; }
+    body { overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    strong { font-weight: bold; }
+    .grid { display: flex; gap: 12px; align-items: stretch; }
+    .col-left { width: 52%; display: flex; flex-direction: column; gap: 8px; }
+    .col-right { width: 48%; border: 1px solid #333; border-radius: 6px; padding: 10px; }
+    .box { border: 1px solid #333; border-radius: 6px; padding: 10px; }
+    .col-left .box:last-child { flex: 1; }
+    .logo { text-align: center; }
+    .logo img { max-width: 100%; }
+    .title { font-size: 14px; font-weight: bold; margin-bottom: 6px; }
+    .upper { text-transform: uppercase; }
+    .mono { font-family: "Courier New", monospace; font-size: 10px; word-break: break-all; }
+    .client-box { margin-top: 10px; border: 1px solid #333; border-radius: 6px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; break-inside: avoid; }
+    .w-full { flex: 1 1 100%; }
+    .w-2 { flex: 2 1 260px; }
+    .w-1 { flex: 1 1 160px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
+    th, td { border: 1px solid #333; padding: 6px; vertical-align: top; }
+    th { background: #f2f2f2; text-align: left; font-weight: bold; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    .num { text-align: right; }
+    .sub { font-size: 9px; color: #444; }
+    .compacta th, .compacta td { padding: 4px; font-size: 10px; }
+    .destinatario { margin-top: 10px; }
+    .destinatario .client-box { margin-top: 0; }
+    .bottom { display: flex; gap: 12px; margin-top: 10px; align-items: flex-start; break-inside: avoid; }
+    .info-adicional { flex: 1; min-width: 0; border: 1px solid #333; border-radius: 6px; padding: 8px 10px; }
+    .totales { width: 40%; margin-left: auto; }
+    .totales table { margin-top: 0; }
+    .totales td { padding: 4px 6px; }
+    .totales td:last-child { width: 38%; }
+    .total-final td { font-weight: bold; background: #f2f2f2; }
+    .estado { display: inline-block; font-weight: bold; border: 1px solid #c62828; color: #c62828; border-radius: 3px; padding: 1px 8px; }
+    .estado-AUTORIZADO { border-color: #1a7a35; color: #1a7a35; }
+    .estado-PENDIENTE { border-color: #b26a00; color: #b26a00; }
+  </style>
 </head>
 <body>
-<div class="ride-container">
-
-  <!-- HEADER: Emisor + Documento -->
-  <div class="header">
-    <div class="header-left">
-      <div class="emisor-name">{d.razonSocialEmisor}</div>
-      <div class="emisor-info">
-        <strong>RUC:</strong> {d.rucEmisor}<br>
-        {d.direccionMatriz}<br>
-        {d.nombreComercial}<br>
-        <strong>OBLIGADO A LLEVAR CONTABILIDAD:</strong> {d.obligadoContabilidad}
-        {d.contribuyenteEspecial}<br>
-        {d.contribuyenteRimpe}{d.agenteRetencion}
+  <div class="grid">
+    <div class="col-left">
+      {d.logo:ifNEM:showBegin}
+      <div class="box logo"><img src="{d.logo.src}" width="{d.logo.ancho}" height="{d.logo.alto}" alt="Logo" /></div>
+      {d.logo:showEnd}
+      <div class="box">
+        <div class="title">{d.razonSocialEmisor}</div>
+        {d.nombreComercial:ifNEM:showBegin}<div>{d.nombreComercial}</div>{d.nombreComercial:showEnd}
+        <div><strong>Dir. Matriz:</strong> {d.direccionMatriz}</div>
+        <div><strong>Dir. Sucursal:</strong> {d.direccionEstablecimiento}</div>
+        {d.contribuyenteEspecial:ifNEM:showBegin}<div><strong>Contribuyente Especial Nro.:</strong> {d.contribuyenteEspecial}</div>{d.contribuyenteEspecial:showEnd}
+        <div><strong>Obligado a llevar contabilidad:</strong> {d.obligadoContabilidad}</div>
+        {d.regimen:ifNEM:showBegin}<div><strong>Régimen:</strong> {d.regimen}</div>{d.regimen:showEnd}
+        {d.agenteRetencion:ifNEM:showBegin}<div><strong>Agente de Retención Resolución No.:</strong> {d.agenteRetencion}</div>{d.agenteRetencion:showEnd}
       </div>
     </div>
-    <div class="header-right">
-      <div class="ride-title">RIDE</div>
-      <div class="doc-type">{d.tipoComprobanteDescripcion}</div>
-      <div class="doc-info">
-        <strong>No.:</strong> {d.numeroComprobante}<br>
-        <strong>Fecha Emisi&oacute;n:</strong> {d.fechaEmisionFormato}<br>
-        <span class="ambiente-badge">AMBIENTE: {d.ambienteDescripcion}</span><br>
-        <strong>EMISI&Oacute;N:</strong> {d.tipoEmisionDescripcion}
-      </div>
-    </div>
-  </div>
 
-  <!-- COMPRADOR -->
-  <div class="section">
-    <div class="section-title">Informaci&oacute;n del Comprador</div>
-    <div class="section-body">
-      <div class="info-grid">
-        <div class="info-item"><span class="info-label">Raz&oacute;n Social:</span> {d.razonSocialComprador}</div>
-        <div class="info-item"><span class="info-label">Identificaci&oacute;n:</span> {d.identificacionComprador}</div>
-        <div class="info-item"><span class="info-label">Tipo Identif.:</span> {d.tipoIdentificacionComprador}</div>
-        <div class="info-item"><span class="info-label">Tel&eacute;fono:</span> {d.receptorTelefono}</div>
-        <div class="info-item full"><span class="info-label">Direcci&oacute;n:</span> {d.receptorDireccion}</div>
-        <div class="info-item full"><span class="info-label">Email:</span> {d.receptorEmail}</div>
-      </div>
+    <div class="col-right">
+      <div><strong>R.U.C.:</strong> {d.rucEmisor}</div>
+      <div class="title upper" style="margin-top:4px;">{d.tipoComprobanteDescripcion}</div>
+      <div><strong>No.:</strong> {d.numeroComprobante}</div>
+      <div style="margin-top:6px;"><strong>NÚMERO DE AUTORIZACIÓN</strong></div>
+      <div class="mono">{d.numAutorizacion}</div>
+      <div style="margin-top:6px;"><strong>FECHA Y HORA DE AUTORIZACIÓN:</strong> {d.fechaAutorizacionFormato}</div>
+      <div><strong>AMBIENTE:</strong> {d.ambienteDescripcion}</div>
+      <div><strong>EMISIÓN:</strong> {d.tipoEmisionDescripcion}</div>
+      <div style="margin:3px 0;"><strong>ESTADO:</strong> <span class="estado estado-{d.estado}">{d.estado}</span></div>
+      <div><strong>CLAVE DE ACCESO</strong></div>
+      <div class="mono">{d.claveAcceso}</div>
     </div>
   </div>
 
-  <!-- DETALLES -->
-  <table class="detalles-table">
+  {d.razonSocialComprador:ifNEM:showBegin}
+  <div class="client-box">
+    <div class="w-2"><strong>Razón Social / Nombres y Apellidos:</strong> {d.razonSocialComprador}</div>
+    <div class="w-1"><strong>Identificación ({d.tipoIdentificacionComprador}):</strong> {d.identificacionComprador}</div>
+    <div class="w-1"><strong>Fecha Emisión:</strong> {d.fechaEmisionFormato}</div>
+    {d.guiaRemision:ifNEM:showBegin}<div class="w-1"><strong>Guía de Remisión:</strong> {d.guiaRemision}</div>{d.guiaRemision:showEnd}
+    {d.periodoFiscal:ifNEM:showBegin}<div class="w-1"><strong>Período Fiscal:</strong> {d.periodoFiscal}</div>{d.periodoFiscal:showEnd}
+    {d.receptorDireccion:ifNEM:showBegin}<div class="w-full"><strong>Dirección:</strong> {d.receptorDireccion}</div>{d.receptorDireccion:showEnd}
+  </div>
+  {d.razonSocialComprador:showEnd}
+
+  {d.modificado.documento:ifNEM:showBegin}
+  <div class="client-box">
+    <div class="w-2"><strong>Comprobante que se modifica:</strong> {d.modificado.documento}</div>
+    <div class="w-1"><strong>Fecha Emisión (comprobante modificado):</strong> {d.modificado.fecha}</div>
+    {d.motivo:ifNEM:showBegin}<div class="w-full"><strong>Razón de modificación:</strong> {d.motivo}</div>{d.motivo:showEnd}
+  </div>
+  {d.modificado.documento:showEnd}
+
+  {d.transportista.placa:ifNEM:showBegin}
+  <div class="client-box">
+    <div class="w-2"><strong>Transportista:</strong> {d.transportista.razonSocial}</div>
+    <div class="w-1"><strong>Identificación:</strong> {d.transportista.identificacion}</div>
+    <div class="w-1"><strong>Placa:</strong> {d.transportista.placa}</div>
+    <div class="w-full"><strong>Punto de partida:</strong> {d.transportista.dirPartida}</div>
+    <div class="w-1"><strong>Fecha inicio transporte:</strong> {d.transportista.fechaInicio}</div>
+    <div class="w-1"><strong>Fecha fin transporte:</strong> {d.transportista.fechaFin}</div>
+  </div>
+  {d.transportista.placa:showEnd}
+
+  {d.detalles:ifNEM:showBegin}
+  <table>
     <thead>
       <tr>
-        <th style="width: 8%">C&oacute;digo</th>
-        <th style="width: 8%">Cant.</th>
-        <th style="width: 30%">Descripci&oacute;n</th>
-        <th style="width: 10%">P. Unit.</th>
-        <th style="width: 8%">Desc.</th>
-        <th style="width: 10%">Subtotal</th>
+        <th style="width:14%;">Código</th>
+        <th style="width:11%;" class="num">Cant.</th>
+        <th>Descripción</th>
+        <th style="width:14%;" class="num">P. Unitario</th>
+        <th style="width:12%;" class="num">Descuento</th>
+        <th style="width:14%;" class="num">Precio Total</th>
       </tr>
     </thead>
     <tbody>
-      {d.detalles[i]}
       <tr>
-        <td>{d.detalles[i].codigoPrincipal}</td>
-        <td class="text-center">{d.detalles[i].cantidadFormato}</td>
-        <td>
-          {d.detalles[i].descripcion}
-          <div class="imp-detalle">
-            {d.detalles[i].impuestos[n]}
-            <span>IMP: {d.detalles[i].impuestos[n].codigo} - {d.detalles[i].impuestos[n].tarifa}% | Base: {d.detalles[i].impuestos[n].baseImponibleFormato} | Valor: {d.detalles[i].impuestos[n].valorFormato}</span>
-            {d.detalles[i].impuestos[n+1]}
-          </div>
+        <td>{d.detalles[i].codigoPrincipal}<div class="sub">{d.detalles[i].codigoAuxiliar}</div></td>
+        <td class="num">{d.detalles[i].cantidadFormato}</td>
+        <td>{d.detalles[i].descripcion}
+          <div class="sub"><div>{d.detalles[i].detallesAdicionales[i].nombre}: {d.detalles[i].detallesAdicionales[i].valor}</div><div>{d.detalles[i].detallesAdicionales[i+1].nombre}</div></div>
         </td>
-        <td class="text-right">{d.detalles[i].precioUnitarioFormato}</td>
-        <td class="text-right">{d.detalles[i].descuentoFormato}</td>
-        <td class="text-right">{d.detalles[i].subtotalFormato}</td>
+        <td class="num">{d.detalles[i].precioUnitarioFormato}</td>
+        <td class="num">{d.detalles[i].descuentoFormato}</td>
+        <td class="num">{d.detalles[i].subtotalFormato}</td>
       </tr>
-      {d.detalles[i+1]}
+      <tr><td>{d.detalles[i+1].codigoPrincipal}</td></tr>
     </tbody>
   </table>
+  {d.detalles:showEnd}
 
-  <!-- TOTALES Y PAGOS -->
-  <div class="totals-wrapper">
-    <!-- Pagos -->
-    <div class="payments-box">
-      <div class="section-title">Forma de Pago</div>
+  {d.motivos:ifNEM:showBegin}
+  <table>
+    <thead>
+      <tr>
+        <th>Razón de la modificación</th>
+        <th style="width:20%;" class="num">Valor</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{d.motivos[i].razon}</td>
+        <td class="num">{d.motivos[i].valorFormato}</td>
+      </tr>
+      <tr><td>{d.motivos[i+1].razon}</td></tr>
+    </tbody>
+  </table>
+  {d.motivos:showEnd}
+
+  {d.retenciones:ifNEM:showBegin}
+  <table class="compacta">
+    <thead>
+      <tr>
+        <th style="width:14%;">Comprobante</th>
+        <th style="width:19%;">Número</th>
+        <th style="width:12%;">Fecha</th>
+        <th style="width:12%;" class="num">Base Imponible</th>
+        <th style="width:11%;">Impuesto</th>
+        <th style="width:9%;">Código</th>
+        <th style="width:9%;" class="num">%</th>
+        <th class="num">Valor Retenido</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{d.retenciones[i].documento}</td>
+        <td>{d.retenciones[i].numero}</td>
+        <td>{d.retenciones[i].fecha}</td>
+        <td class="num">{d.retenciones[i].baseImponibleFormato}</td>
+        <td>{d.retenciones[i].impuesto}</td>
+        <td>{d.retenciones[i].codigoRetencion}</td>
+        <td class="num">{d.retenciones[i].porcentajeFormato}</td>
+        <td class="num">{d.retenciones[i].valorFormato}</td>
+      </tr>
+      <tr><td>{d.retenciones[i+1].documento}</td></tr>
+      <tr class="total-final">
+        <td colspan="7" class="num">TOTAL RETENIDO</td>
+        <td class="num">{d.totalRetenidoFormato}</td>
+      </tr>
+    </tbody>
+  </table>
+  {d.retenciones:showEnd}
+
+  {d.destinatarios:ifNEM:showBegin}
+  <section>
+    <div class="destinatario">
+      <div class="client-box">
+        <div class="w-2"><strong>Destinatario:</strong> {d.destinatarios[i].razonSocial}</div>
+        <div class="w-1"><strong>Identificación:</strong> {d.destinatarios[i].identificacion}</div>
+        <div class="w-full"><strong>Destino:</strong> {d.destinatarios[i].direccion}</div>
+        {d.destinatarios[i].email:ifNEM:showBegin}<div class="w-1"><strong>Email:</strong> {d.destinatarios[i].email}</div>{d.destinatarios[i].email:showEnd}
+        <div class="w-2"><strong>Motivo de traslado:</strong> {d.destinatarios[i].motivo}</div>
+        {d.destinatarios[i].ruta:ifNEM:showBegin}<div class="w-full"><strong>Ruta:</strong> {d.destinatarios[i].ruta}</div>{d.destinatarios[i].ruta:showEnd}
+        {d.destinatarios[i].establecimiento:ifNEM:showBegin}<div class="w-1"><strong>Cód. establecimiento destino:</strong> {d.destinatarios[i].establecimiento}</div>{d.destinatarios[i].establecimiento:showEnd}
+        {d.destinatarios[i].documentoAduanero:ifNEM:showBegin}<div class="w-1"><strong>Documento aduanero único:</strong> {d.destinatarios[i].documentoAduanero}</div>{d.destinatarios[i].documentoAduanero:showEnd}
+        {d.destinatarios[i].documento:ifNEM:showBegin}<div class="w-2"><strong>Comprobante de venta:</strong> {d.destinatarios[i].documento}</div>{d.destinatarios[i].documento:showEnd}
+        {d.destinatarios[i].fechaDocumento:ifNEM:showBegin}<div class="w-1"><strong>Fecha de emisión:</strong> {d.destinatarios[i].fechaDocumento}</div>{d.destinatarios[i].fechaDocumento:showEnd}
+        {d.destinatarios[i].autorizacionDocumento:ifNEM:showBegin}<div class="w-full"><strong>Número de autorización:</strong> {d.destinatarios[i].autorizacionDocumento}</div>{d.destinatarios[i].autorizacionDocumento:showEnd}
+      </div>
       <table>
         <thead>
           <tr>
-            <th>Descripci&oacute;n</th>
-            <th style="width: 25%">Total</th>
+            <th style="width:18%;">Código</th>
+            <th style="width:18%;">Código adicional</th>
+            <th>Descripción</th>
+            <th style="width:12%;" class="num">Cant.</th>
           </tr>
         </thead>
         <tbody>
-          {d.pagos[i]}
           <tr>
-            <td>{d.pagos[i].formaPagoDescripcion}</td>
-            <td class="text-right">{d.pagos[i].totalFormato}</td>
+            <td>{d.destinatarios[i].detalles[i].codigo}</td>
+            <td>{d.destinatarios[i].detalles[i].codigoAdicional}</td>
+            <td>{d.destinatarios[i].detalles[i].descripcion}</td>
+            <td class="num">{d.destinatarios[i].detalles[i].cantidadFormato}</td>
           </tr>
-          {d.pagos[i+1]}
+          <tr><td>{d.destinatarios[i].detalles[i+1].codigo}</td></tr>
         </tbody>
       </table>
     </div>
+    <div class="destinatario">{d.destinatarios[i+1].razonSocial}</div>
+  </section>
+  {d.destinatarios:showEnd}
 
-    <!-- Totales -->
-    <div class="totals-box">
-      <table class="totals-table">
+  <div class="bottom">
+    {d.tieneInfoAdicional:ifNEM:showBegin}
+    <div class="info-adicional">
+      <div style="font-weight:bold; margin-bottom:4px;">Información Adicional</div>
+      {d.receptorEmail:ifNEM:showBegin}<div><strong>Email:</strong> {d.receptorEmail}</div>{d.receptorEmail:showEnd}
+      {d.receptorTelefono:ifNEM:showBegin}<div><strong>Teléfono:</strong> {d.receptorTelefono}</div>{d.receptorTelefono:showEnd}
+      <div><strong>{d.infoAdicional[i].nombre}:</strong> {d.infoAdicional[i].valor}</div>
+      <div><strong>{d.infoAdicional[i+1].nombre}</strong></div>
+      {d.pagos:ifNEM:showBegin}
+      <table style="margin-top:8px;">
         <thead>
-          <tr>
-            <th>Descripci&oacute;n</th>
-            <th style="width: 30%">Valor</th>
-          </tr>
+          <tr><th>Forma de Pago</th><th class="num" style="width:22%;">Valor</th><th class="num" style="width:20%;">Plazo</th></tr>
         </thead>
         <tbody>
-          <tr>
-            <td>SUBTOTAL SIN IMPUESTOS</td>
-            <td class="text-right">{d.subtotalFormato}</td>
-          </tr>
-          <tr>
-            <td>TOTAL DESCUENTO</td>
-            <td class="text-right">{d.totalDescuentoFormato}</td>
-          </tr>
-          {d.totales[i]}
-          <tr>
-            <td>{d.totales[i].descripcion} {d.totales[i].tarifa}% (Base: {d.totales[i].baseImponibleFormato})</td>
-            <td class="text-right">{d.totales[i].valorFormato}</td>
-          </tr>
-          {d.totales[i+1]}
-          <tr class="total-row">
-            <td>IMPORTE TOTAL</td>
-            <td class="text-right">{d.totalFormato}</td>
-          </tr>
+          <tr><td>{d.pagos[i].formaPagoDescripcion}</td><td class="num">{d.pagos[i].totalFormato}</td><td class="num">{d.pagos[i].plazoFormato}</td></tr>
+          <tr><td>{d.pagos[i+1].formaPagoDescripcion}</td></tr>
+        </tbody>
+      </table>
+      {d.pagos:showEnd}
+    </div>
+    {d.tieneInfoAdicional:showEnd}
+
+    {d.desglose:ifNEM:showBegin}
+    <div class="totales">
+      <table>
+        <tbody>
+          <tr><td>{d.desglose[i].descripcion}</td><td class="num">{d.desglose[i].valorFormato}</td></tr>
+          <tr><td>{d.desglose[i+1].descripcion}</td></tr>
+          <tr class="total-final"><td>VALOR TOTAL</td><td class="num">{d.totalFormato}</td></tr>
         </tbody>
       </table>
     </div>
+    {d.desglose:showEnd}
   </div>
-
-  <!-- INFO ADICIONAL -->
-  <div class="section">
-    <div class="section-title">Informaci&oacute;n Adicional</div>
-    <div class="section-body">
-      <div class="info-adicional">
-        {d.infoAdicional[i]}
-        <span class="info-adicional-item"><strong>{d.infoAdicional[i].nombre}:</strong> {d.infoAdicional[i].valor}</span>
-        {d.infoAdicional[i+1]}
-      </div>
-    </div>
-  </div>
-
-  <!-- FOOTER -->
-  <div class="footer">
-    <div class="footer-box">
-      <div class="clave-acceso-label">CLAVE DE ACCESO</div>
-      <div class="clave-acceso-num">{d.claveAcceso}</div>
-      <div class="footer-line"><strong>N&Uacute;MERO DE AUTORIZACI&Oacute;N:</strong> {d.numAutorizacion}</div>
-      <div class="footer-line"><strong>FECHA Y HORA DE AUTORIZACI&Oacute;N:</strong> {d.fechaAutorizacionFormato}</div>
-      <div class="footer-line" style="margin-top: 4px;">
-        ESTADO: <span class="estado-badge estado-{d.estado}">{d.estado}</span>
-      </div>
-    </div>
-    <div class="qr-placeholder">[QR de verificaci&oacute;n - Consulte en www.sri.gob.ec]</div>
-  </div>
-
-</div>
 </body>
 </html>

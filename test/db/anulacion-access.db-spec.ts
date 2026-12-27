@@ -15,8 +15,11 @@ import { SriRepositoryService } from '../../src/modules/sri/services/sri-reposit
 import { SriSoapClient } from '../../src/modules/sri/services/sri-soap.client';
 import { XmlStorageService } from '../../src/modules/sri/services/xml-storage.service';
 import { SriController } from '../../src/modules/sri/sri.controller';
+import { EmisorDeTenantService } from '../../src/modules/sri/services/emisor-de-tenant.service';
 import { SriService } from '../../src/modules/sri/sri.service';
 import { connectTestDatabase, type TestDatabase } from './connect';
+import { VinculoCatalogoService } from '../../src/modules/vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from '../../src/modules/sri/referencias/referencia-externa.service';
 
 const id = (n: number) =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -70,7 +73,13 @@ describe('Acceso a la anulación de comprobantes', () => {
       imports: [EventOwnerModule],
       controllers: [SriController],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
+        { provide: ReferenciaExternaService, useValue: {} },
         SriService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         SriRepositoryService,
         AnulacionesRepository,
         EmisoresService,
@@ -461,8 +470,7 @@ describe('Acceso a la anulación de comprobantes', () => {
       `UPDATE emisores SET ruc = '1790000000009' WHERE id = '${id(12)}'`,
     );
     await db.query(
-      `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
-       VALUES ('${id(14)}', '${A}', '${RUC_B}', 'D', 'Quito')`,
+      `UPDATE emisores SET ruc = '${RUC_B}' WHERE id = '${id(11)}'`,
     );
     await consultar('a', SOLICITUDES.b).expect(400);
     await responder('a', SOLICITUDES.b).expect(400);
@@ -814,12 +822,8 @@ describe('Acceso a la anulación de comprobantes', () => {
     // Comprobante de otro tenant cuya clave lleva el RUC de A
     const ajena = clave(RUC_A, 2);
     await db.query(
-      `INSERT INTO emisores (id, tenant_id, ruc, razon_social, direccion_matriz)
-       VALUES ('${id(14)}', '${B}', '1790000000009', 'D', 'Quito')`,
-    );
-    await db.query(
       `INSERT INTO comprobantes (emisor_id, punto_emision_id, tipo_comprobante, ambiente, secuencial, clave_acceso, fecha_emision, estado)
-       VALUES ('${id(14)}', '${id(12)}', '04', '1', '000000002', $1, CURRENT_DATE, 'PENDIENTE')`,
+       VALUES ('${id(12)}', '${id(12)}', '04', '1', '000000002', $1, CURRENT_DATE, 'PENDIENTE')`,
       [ajena],
     );
     expect(await sincronizar('a', { rucEmisor: RUC_A })).toEqual([CLAVES.a]);

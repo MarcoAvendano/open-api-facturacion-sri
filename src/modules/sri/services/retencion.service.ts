@@ -7,6 +7,11 @@ import { SriSoapClient } from './sri-soap.client';
 import { SriRepositoryService } from './sri-repository.service';
 import { XmlStorageService } from './xml-storage.service';
 import { SriBaseService } from './sri-base.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
+import {
+  SISTEMA_API,
+  type ContextoEmision,
+} from '../interfaces/contexto-emision';
 import { CreateRetencionDto, RetencionResponseDto } from '../dto';
 import {
   InfoTributaria,
@@ -17,6 +22,7 @@ import {
 } from '../interfaces';
 import { TipoComprobante, Ambiente, TipoEmision } from '../constants';
 import { avisarResultadoSri } from '../utils/eventos-comprobante';
+import { sinRespuestaDelSri } from '../utils/sin-respuesta';
 
 @Injectable()
 export class RetencionService {
@@ -31,6 +37,7 @@ export class RetencionService {
     private readonly xmlStorage: XmlStorageService,
     private readonly base: SriBaseService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly referencias: ReferenciaExternaService,
   ) {}
 
   /**
@@ -38,6 +45,7 @@ export class RetencionService {
    */
   async emitirRetencion(
     dto: CreateRetencionDto,
+    contexto: ContextoEmision = {},
   ): Promise<RetencionResponseDto> {
     this.logger.log('Iniciando emisión de comprobante de retención');
 
@@ -89,6 +97,7 @@ export class RetencionService {
         const nextSecuencial = await this.repository.getNextSecuencial(
           puntoEmisionInfo.punto_emision_id,
           TipoComprobante.COMPROBANTE_RETENCION,
+          ambiente,
         );
         secuencial = nextSecuencial;
         this.logger.log(`Secuencial RET auto-generado: ${secuencial}`);
@@ -141,10 +150,36 @@ export class RetencionService {
       );
       this.logger.log('XML de comprobante de retención firmado con XAdES-BES');
 
-      const resultado = await this.sriSoapClient.enviarYAutorizar(
-        xmlFirmado,
-        claveAcceso,
-      );
+      if (contexto.reserva) {
+        await this.referencias.marcarEnvio(contexto.reserva, claveAcceso);
+      }
+
+      let resultado: SriOperationResult;
+      try {
+        resultado = await this.sriSoapClient.enviarYAutorizar(
+          xmlFirmado,
+          claveAcceso,
+        );
+      } catch (error) {
+        // El SRI no respondió: queda PENDIENTE para sincronizar o reintentar
+        if (emisor && puntoEmisionInfo) {
+          await this.persistirRetencion(
+            dto,
+            retencion,
+            emisor.id,
+            puntoEmisionInfo.punto_emision_id,
+            claveAcceso,
+            secuencial,
+            ambiente,
+            tipoEmision,
+            xml,
+            xmlFirmado,
+            sinRespuestaDelSri(claveAcceso, error),
+            contexto,
+          );
+        }
+        throw error;
+      }
 
       if (!resultado.success && resultado.mensajes?.length) {
         this.logger.warn(
@@ -166,6 +201,7 @@ export class RetencionService {
           xml,
           xmlFirmado,
           resultado,
+          contexto,
         );
       } else {
         this.logger.warn('Emisor no encontrado en BD, retención no persistida');
@@ -209,6 +245,7 @@ export class RetencionService {
     xmlSinFirma: string,
     xmlFirmado: string,
     resultado: SriOperationResult,
+    contexto: ContextoEmision,
   ): Promise<void> {
     try {
       await this.repository.executeInTransaction(async (tx) => {
@@ -225,12 +262,15 @@ export class RetencionService {
             fecha_emision: dto.fechaEmision.split('/').reverse().join('-'),
             estado: resultado.success ? 'AUTORIZADO' : resultado.estado,
             estado_sri: resultado.estado,
+            tipo_sistema_externo: contexto.porApiKey ? SISTEMA_API : undefined,
+            id_referencia_externa: dto.referenciaExterna,
             fecha_autorizacion: resultado.fechaAutorizacion,
             numero_autorizacion: resultado.numeroAutorizacion || claveAcceso,
             receptor_tipo_identificacion: dto.sujetoRetenido.tipoIdentificacion,
             receptor_identificacion: dto.sujetoRetenido.identificacion,
             receptor_razon_social: dto.sujetoRetenido.razonSocial,
             receptor_email: dto.sujetoRetenido.email,
+            periodo_fiscal: dto.periodoFiscal,
           },
           tx,
         );

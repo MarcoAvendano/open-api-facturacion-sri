@@ -1,4 +1,9 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { extractRucFromClaveAcceso } from './utils/clave-acceso.utils';
@@ -17,6 +22,13 @@ import {
   GuiaRemisionService,
   XmlBuilderService,
 } from './services';
+import { VinculoCatalogoService } from '../vinculos/vinculo-catalogo.service';
+import type { ContextoEmision } from './interfaces/contexto-emision';
+import {
+  ReferenciaExternaService,
+  type EmisionDuplicada,
+  type PedidoEmision,
+} from './referencias/referencia-externa.service';
 import { AnulacionesRepository } from './anulaciones.repository';
 import { avisarResultadoSri } from './utils/eventos-comprobante';
 import {
@@ -28,6 +40,7 @@ import { XmlStorageService } from './services/xml-storage.service';
 import {
   CreateFacturaDto,
   FacturaResponseDto,
+  SincronizarComprobanteResponseDto,
   CreateNotaCreditoDto,
   NotaCreditoResponseDto,
   CreateNotaDebitoDto,
@@ -38,7 +51,22 @@ import {
   GuiaRemisionResponseDto,
   EmisionEncoladaResponseDto,
 } from './dto';
-import { Ambiente, TIPO_COMPROBANTE_DESCRIPCIONES } from './constants';
+import type {
+  SriAutorizacion,
+  SriAutorizacionResponse,
+  SriMensaje,
+} from './interfaces';
+import {
+  Ambiente,
+  TipoComprobante,
+  TIPO_COMPROBANTE_DESCRIPCIONES,
+} from './constants';
+
+const formatearMensajes = (mensajes: SriMensaje[]): string[] =>
+  mensajes.map(
+    (m) =>
+      `[${m.tipo}] ${m.identificador}: ${m.mensaje}${m.informacionAdicional ? ` - ${m.informacionAdicional}` : ''}`,
+  );
 
 @Injectable()
 export class SriService {
@@ -58,7 +86,36 @@ export class SriService {
     private readonly xmlBuilder: XmlBuilderService,
     private readonly anulaciones: AnulacionesRepository,
     @InjectQueue('sri-emision') private readonly emisionQueue: Queue,
+    private readonly vinculos: VinculoCatalogoService,
+    private readonly referencias: ReferenciaExternaService,
   ) {}
+
+  /**
+   * Con `referenciaExterna`, la reserva antes de emitir o encolar, y la libera
+   * si algo falla sin haber llegado a enviar.
+   */
+  private async conReferencia<T>(
+    tipo: TipoComprobante,
+    dto: PedidoEmision,
+    contexto: ContextoEmision | undefined,
+    emitir: (contexto?: ContextoEmision) => Promise<T>,
+  ): Promise<T | EmisionDuplicada> {
+    if (!dto.referenciaExterna) return emitir(contexto);
+    const { reserva, duplicado } = await this.referencias.reservar(
+      tipo,
+      dto,
+      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true',
+      contexto?.emisorCompletado,
+    );
+    if (duplicado) return duplicado;
+    if (!reserva) return emitir(contexto);
+    try {
+      return await emitir({ ...contexto, reserva });
+    } catch (error) {
+      await this.referencias.liberar(reserva);
+      throw error;
+    }
+  }
 
   // ==========================================
   // FACTURA — Delegado a FacturaService
@@ -80,22 +137,33 @@ export class SriService {
 
   async emitirFactura(
     dto: CreateFacturaDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | FacturaResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.facturaService.emitirFactura(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'FACTURA',
+    return this.conReferencia(
+      TipoComprobante.FACTURA,
       dto,
-    });
-    this.logger.log(`Factura encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Factura encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.facturaService.emitirFactura(dto, contexto)
+            : this.facturaService.emitirFactura(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'FACTURA',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Factura encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Factura encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   async generarXmlPreview(dto: CreateFacturaDto): Promise<string> {
@@ -116,22 +184,33 @@ export class SriService {
 
   async emitirNotaCredito(
     dto: CreateNotaCreditoDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | NotaCreditoResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.notaCreditoService.emitirNotaCredito(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'NOTA_CREDITO',
+    return this.conReferencia(
+      TipoComprobante.NOTA_CREDITO,
       dto,
-    });
-    this.logger.log(`Nota de crédito encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Nota de crédito encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.notaCreditoService.emitirNotaCredito(dto, contexto)
+            : this.notaCreditoService.emitirNotaCredito(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'NOTA_CREDITO',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Nota de crédito encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Nota de crédito encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -140,22 +219,33 @@ export class SriService {
 
   async emitirNotaDebito(
     dto: CreateNotaDebitoDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | NotaDebitoResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.notaDebitoService.emitirNotaDebito(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'NOTA_DEBITO',
+    return this.conReferencia(
+      TipoComprobante.NOTA_DEBITO,
       dto,
-    });
-    this.logger.log(`Nota de débito encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Nota de débito encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.notaDebitoService.emitirNotaDebito(dto, contexto)
+            : this.notaDebitoService.emitirNotaDebito(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'NOTA_DEBITO',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Nota de débito encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Nota de débito encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -164,22 +254,33 @@ export class SriService {
 
   async emitirRetencion(
     dto: CreateRetencionDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | RetencionResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.retencionService.emitirRetencion(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'RETENCION',
+    return this.conReferencia(
+      TipoComprobante.COMPROBANTE_RETENCION,
       dto,
-    });
-    this.logger.log(`Retención encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Retención encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.retencionService.emitirRetencion(dto, contexto)
+            : this.retencionService.emitirRetencion(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'RETENCION',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Retención encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Retención encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -188,22 +289,33 @@ export class SriService {
 
   async emitirGuiaRemision(
     dto: CreateGuiaRemisionDto,
+    contexto?: ContextoEmision,
   ): Promise<EmisionEncoladaResponseDto | GuiaRemisionResponseDto> {
-    const isAsync =
-      this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
-    if (!isAsync) {
-      return this.guiaRemisionService.emitirGuiaRemision(dto);
-    }
-    const job = await this.emisionQueue.add('emision', {
-      tipo: 'GUIA_REMISION',
+    return this.conReferencia(
+      TipoComprobante.GUIA_REMISION,
       dto,
-    });
-    this.logger.log(`Guía de remisión encolada con Job ID: ${job.id}`);
-    return {
-      mensaje: 'Guía de remisión encolada para emisión asíncrona',
-      jobId: job.id!,
-      estado: 'EN_COLA',
-    };
+      contexto,
+      async (contexto) => {
+        const isAsync =
+          this.configService.get<string>('SRI_EMISION_ASYNC') === 'true';
+        if (!isAsync) {
+          return contexto
+            ? this.guiaRemisionService.emitirGuiaRemision(dto, contexto)
+            : this.guiaRemisionService.emitirGuiaRemision(dto);
+        }
+        const job = await this.emisionQueue.add('emision', {
+          tipo: 'GUIA_REMISION',
+          dto,
+          ...(contexto && { contexto }),
+        });
+        this.logger.log(`Guía de remisión encolada con Job ID: ${job.id}`);
+        return {
+          mensaje: 'Guía de remisión encolada para emisión asíncrona',
+          jobId: job.id!,
+          estado: 'EN_COLA',
+        };
+      },
+    );
   }
 
   // ==========================================
@@ -364,6 +476,7 @@ export class SriService {
       razonSocialEmisor: c.razon_social_emisor,
       identificacionComprador: c.identificacion_comprador,
       razonSocialComprador: c.razon_social_comprador,
+      referenciaExterna: c.referencia_externa,
       subtotal: parseFloat(c.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(c.total_impuestos) || 0,
       total: parseFloat(c.total ?? '') || 0,
@@ -438,6 +551,7 @@ export class SriService {
       razonSocialEmisor: comprobante.razon_social_emisor,
       identificacionComprador: comprobante.identificacion_comprador,
       razonSocialComprador: comprobante.razon_social_comprador,
+      referenciaExterna: comprobante.id_referencia_externa,
       subtotal: parseFloat(comprobante.subtotal ?? '') || 0,
       totalImpuestos: parseFloat(comprobante.total_impuestos) || 0,
       total: parseFloat(comprobante.total ?? '') || 0,
@@ -652,6 +766,10 @@ export class SriService {
 
     this.logger.log(`Reenviando comprobante ${claveAcceso} al SRI`);
 
+    if (comprobante.id_referencia_externa) {
+      await this.referencias.reclamarReenvio(comprobante);
+    }
+
     // Reenviar al SRI
     const resultado = await this.sriSoapClient.enviarYAutorizar(
       xmlFirmado,
@@ -708,10 +826,7 @@ export class SriService {
     }
 
     // Convert mensajes to string array
-    const errores = resultado.mensajes.map(
-      (m) =>
-        `[${m.tipo}] ${m.identificador}: ${m.mensaje}${m.informacionAdicional ? ` - ${m.informacionAdicional}` : ''}`,
-    );
+    const errores = formatearMensajes(resultado.mensajes);
 
     return {
       claveAcceso,
@@ -806,6 +921,162 @@ export class SriService {
   }
 
   /**
+   * Guarda lo que respondió el SRI a una consulta de autorización y avisa.
+   * Sin `auth` el SRI no tiene el comprobante y no se cambia nada.
+   */
+  private async aplicarAutorizacion(
+    comp: {
+      id: string;
+      claveAcceso: string;
+      emisorId: string;
+      tipoComprobante: string;
+      secuencial: string;
+      fechaEmision: string | Date;
+      /** Si es el que responde el SRI, un rechazo no se guarda ni se avisa otra vez. */
+      estadoActual?: string;
+    },
+    respuesta: SriAutorizacionResponse,
+  ): Promise<{ auth?: SriAutorizacion; actualizado: boolean }> {
+    const autorizacion = respuesta.autorizaciones?.autorizacion;
+    const auth = Array.isArray(autorizacion) ? autorizacion[0] : autorizacion;
+    if (!auth) return { actualizado: false };
+
+    const estado = auth.estado as string;
+    const corto = comp.claveAcceso.slice(-8);
+
+    if (estado === 'AUTORIZADO') {
+      const { cambio } = await this.guardarResultadoSri(
+        comp.claveAcceso,
+        comp.id,
+        {
+          estado: 'AUTORIZADO',
+          estado_sri: 'AUTORIZADO',
+          fecha_autorizacion: auth.fechaAutorizacion,
+          numero_autorizacion: auth.numeroAutorizacion,
+        },
+      );
+
+      if (auth.comprobante) {
+        const autorizadoPath = this.xmlStorage.saveXml(
+          extractRucFromClaveAcceso(comp.claveAcceso),
+          comp.claveAcceso,
+          new Date(comp.fechaEmision),
+          'autorizado',
+          auth.comprobante,
+        );
+        await this.repository.saveXml({
+          comprobante_id: comp.id,
+          xml_autorizado_path: autorizadoPath,
+        });
+      }
+
+      this.logger.log(`...${corto}: Actualizado a AUTORIZADO desde SRI`);
+      // Otra consulta simultánea pudo guardarlo y avisar antes
+      if (cambio) {
+        this.eventEmitter.emit('comprobante.autorizado', {
+          emisorId: comp.emisorId,
+          claveAcceso: comp.claveAcceso,
+          tipoComprobante: comp.tipoComprobante,
+          secuencial: comp.secuencial,
+          fechaAutorizacion: auth.fechaAutorizacion,
+          numeroAutorizacion: auth.numeroAutorizacion,
+        });
+      }
+      return { auth, actualizado: true };
+    }
+
+    if (
+      estado === comp.estadoActual ||
+      !['RECHAZADO', 'DEVUELTA', 'NO AUTORIZADO'].includes(estado)
+    ) {
+      return { auth, actualizado: false };
+    }
+    const { cambio } = await this.guardarResultadoSri(
+      comp.claveAcceso,
+      comp.id,
+      { estado, estado_sri: estado },
+    );
+    if (cambio) {
+      this.logger.log(`...${corto}: Actualizado a ${estado} desde SRI`);
+      this.eventEmitter.emit('comprobante.rechazado', {
+        emisorId: comp.emisorId,
+        claveAcceso: comp.claveAcceso,
+        tipoComprobante: comp.tipoComprobante,
+        estado,
+        mensajes: auth.mensajes?.mensaje || [],
+      });
+    }
+    return { auth, actualizado: cambio };
+  }
+
+  /**
+   * Consulta la autorización de un comprobante y guarda el resultado. No
+   * reenvía el XML, y un AUTORIZADO se devuelve tal cual.
+   */
+  async sincronizarComprobante(
+    claveAcceso: string,
+  ): Promise<SincronizarComprobanteResponseDto> {
+    const comprobante =
+      await this.repository.findComprobanteByClaveAcceso(claveAcceso);
+    if (!comprobante) {
+      throw new NotFoundException(`Comprobante ${claveAcceso} no encontrado`);
+    }
+    const estadoAnterior = comprobante.estado as string;
+
+    let auth: SriAutorizacion | undefined;
+    let actual = comprobante;
+    const consultar = estadoAnterior !== 'AUTORIZADO';
+    if (consultar) {
+      ({ auth } = await this.aplicarAutorizacion(
+        {
+          id: comprobante.id,
+          claveAcceso,
+          emisorId: comprobante.emisor_id,
+          tipoComprobante: comprobante.tipo_comprobante,
+          secuencial: comprobante.secuencial,
+          fechaEmision: comprobante.fecha_emision,
+          estadoActual: estadoAnterior,
+        },
+        await this.sriSoapClient.autorizarComprobante(claveAcceso),
+      ));
+      actual =
+        (await this.repository.findComprobanteByClaveAcceso(claveAcceso))!;
+    }
+
+    const estado = actual.estado as string;
+    const actualizado = estado !== estadoAnterior;
+    const estadoSri = consultar
+      ? auth
+        ? auth.estado || 'DESCONOCIDO'
+        : 'NO EXISTE'
+      : undefined;
+    const autorizado = estado === 'AUTORIZADO';
+    const mensajes = auth?.mensajes?.mensaje;
+    const errores = formatearMensajes(mensajes ? [mensajes].flat() : []);
+
+    let mensaje = `El SRI responde ${estadoSri}; el estado no cambió`;
+    if (actualizado) mensaje = `Comprobante actualizado a ${estado}`;
+    else if (!consultar) mensaje = 'El comprobante ya está AUTORIZADO';
+    else if (!auth) {
+      mensaje = 'El SRI no tiene este comprobante; no se cambió nada';
+    }
+
+    return {
+      claveAcceso,
+      estado,
+      estadoAnterior,
+      ...(estadoSri && { estadoSri }),
+      actualizado,
+      ...(autorizado && {
+        fechaAutorizacion: actual.fecha_autorizacion?.toISOString(),
+        numeroAutorizacion: actual.numero_autorizacion ?? undefined,
+      }),
+      mensaje,
+      ...(errores.length > 0 && { errores }),
+    };
+  }
+
+  /**
    * Sincroniza comprobantes pendientes con el SRI
    * Flujo inteligente:
    * 1. Consulta SRI primero (evita duplicados)
@@ -852,19 +1123,18 @@ export class SriService {
     let reintentados = 0;
     let errores = 0;
     let totalProcesados = 0;
-    let offset = 0;
     let hasMore = true;
 
     while (hasMore && totalProcesados < limiteGlobal) {
       const batchLimit = Math.min(BATCH_SIZE, limiteGlobal - totalProcesados);
 
-      // Obtener lote de comprobantes pendientes
+      // Siempre el primer lote: los que cambian de estado salen del filtro, y
+      // avanzar de página saltaría pendientes
       const resultado = await this.listarComprobantes({
         estados,
         rucEmisor: options.rucEmisor,
         emisorIds: options.emisorIds,
         limit: batchLimit,
-        offset,
       });
 
       // El WHERE ya filtra por estados en la query SQL, no necesitamos .filter() redundante
@@ -897,89 +1167,25 @@ export class SriService {
             comp.claveAcceso,
           );
 
-          let estadoSri = 'NO EXISTE';
+          const { auth, actualizado } = await this.aplicarAutorizacion(
+            {
+              id: comp.id as string,
+              claveAcceso: comp.claveAcceso,
+              emisorId: comp.emisorId,
+              tipoComprobante: comp.tipoComprobante,
+              secuencial: comp.secuencial,
+              fechaEmision: comp.fechaEmision,
+            },
+            respuestaSri,
+          );
+
+          const estadoSri = auth ? auth.estado || 'DESCONOCIDO' : 'NO EXISTE';
           let accion = 'SIN_CAMBIOS';
 
-          if (
-            respuestaSri.autorizaciones &&
-            respuestaSri.autorizaciones.autorizacion
-          ) {
-            const auth = Array.isArray(respuestaSri.autorizaciones.autorizacion)
-              ? respuestaSri.autorizaciones.autorizacion[0]
-              : respuestaSri.autorizaciones.autorizacion;
-
-            estadoSri = auth.estado || 'DESCONOCIDO';
-
-            if (auth.estado === 'AUTORIZADO') {
-              await this.guardarResultadoSri(
-                comp.claveAcceso,
-                comp.id as string,
-                {
-                  estado: 'AUTORIZADO',
-                  estado_sri: 'AUTORIZADO',
-                  fecha_autorizacion: auth.fechaAutorizacion,
-                  numero_autorizacion: auth.numeroAutorizacion,
-                },
-              );
-
-              if (auth.comprobante) {
-                const fecha = new Date(comp.fechaEmision);
-                const ruc = extractRucFromClaveAcceso(comp.claveAcceso);
-                const autorizadoPath = this.xmlStorage.saveXml(
-                  ruc,
-                  comp.claveAcceso,
-                  fecha,
-                  'autorizado',
-                  auth.comprobante,
-                );
-                await this.repository.saveXml({
-                  comprobante_id: comp.id as string,
-                  xml_autorizado_path: autorizadoPath,
-                });
-              }
-
+          if (auth) {
+            if (actualizado) {
               accion = 'ACTUALIZADO';
               actualizados++;
-              this.logger.log(
-                `...${comp.claveAcceso.slice(-8)}: Actualizado a AUTORIZADO desde SRI`,
-              );
-
-              this.eventEmitter.emit('comprobante.autorizado', {
-                emisorId: comp.emisorId,
-                claveAcceso: comp.claveAcceso,
-                tipoComprobante: comp.tipoComprobante,
-                secuencial: comp.secuencial,
-                fechaAutorizacion: auth.fechaAutorizacion,
-                numeroAutorizacion: auth.numeroAutorizacion,
-              });
-            } else if (
-              ((auth.estado as string) === 'RECHAZADO' ||
-                (auth.estado as string) === 'DEVUELTA' ||
-                (auth.estado as string) === 'NO AUTORIZADO') &&
-              (
-                await this.guardarResultadoSri(
-                  comp.claveAcceso,
-                  comp.id as string,
-                  {
-                    estado: auth.estado as string,
-                    estado_sri: auth.estado as string,
-                  },
-                )
-              ).cambio
-            ) {
-              accion = 'ACTUALIZADO';
-              actualizados++;
-              this.logger.log(
-                `...${comp.claveAcceso.slice(-8)}: Actualizado a ${auth.estado} desde SRI`,
-              );
-
-              this.eventEmitter.emit('comprobante.rechazado', {
-                emisorId: comp.emisorId,
-                claveAcceso: comp.claveAcceso,
-                tipoComprobante: comp.tipoComprobante,
-                estado: auth.estado as string,
-                mensajes: auth.mensajes?.mensaje || [],
-              });
             }
           } else {
             if (reintentar) {
@@ -1034,7 +1240,6 @@ export class SriService {
       }
 
       totalProcesados += comprobantes.length;
-      offset += batchLimit;
     }
 
     this.logger.log(
@@ -1401,7 +1606,7 @@ export class SriService {
     comprobanteId: string,
     cambios: ComprobanteCambios & { estado: string },
   ): Promise<{ estado: string; cambio: boolean }> {
-    return this.repository.executeInTransaction(async (tx) => {
+    const guardado = await this.repository.executeInTransaction(async (tx) => {
       const actual = await this.repository.lockComprobanteByClaveAcceso(
         claveAcceso,
         tx,
@@ -1422,6 +1627,11 @@ export class SriService {
         cambio: actual?.estado !== 'AUTORIZADO',
       };
     });
+    // Sincronización y reintento: una autorización tardía crea en el catálogo
+    if (guardado.estado === 'AUTORIZADO') {
+      await this.vinculos.vincular(claveAcceso);
+    }
+    return guardado;
   }
 
   // ==========================================

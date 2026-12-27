@@ -9,6 +9,13 @@ const tables = (Object.values(schema) as unknown[]).filter(
   (value): value is PgTable => is(value, PgTable),
 );
 
+/** Columnas cuyo CHECK no admite el valor genérico. */
+const catalogo = { estado: `'ACTIVO'`, origen: `'PORTAL'` };
+const conCheck: Record<string, Record<string, string>> = {
+  clientes: catalogo,
+  productos: catalogo,
+};
+
 describe('paridad Drizzle / pg', () => {
   let db: TestDatabase;
 
@@ -38,7 +45,8 @@ describe('paridad Drizzle / pg', () => {
            WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`,
           [name],
         );
-        const values = columns.map(({ ty, en }) => {
+        const values = columns.map(({ c, ty, en }) => {
+          if (conCheck[name]?.[c]) return conCheck[name][c];
           if (en) return `'${en}'`;
           if (ty === 'uuid')
             return `'22222222-2222-2222-2222-${String(n).padStart(12, '0')}'`;

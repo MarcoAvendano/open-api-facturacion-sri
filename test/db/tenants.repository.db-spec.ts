@@ -10,6 +10,10 @@ describe('TenantsRepository', () => {
   beforeAll(async () => {
     db = await connectTestDatabase();
     repository = new TenantsRepository(db);
+    // Una base sin actualizar aún puede tener varios emisores por tenant
+    await db.query(
+      'ALTER TABLE emisores DROP CONSTRAINT emisores_tenant_id_key',
+    );
   });
 
   beforeEach(async () => {

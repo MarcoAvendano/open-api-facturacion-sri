@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Client } from 'soap';
 import { SriSoapFactoryService } from './sri-soap-factory.service';
 import {
   SriRecepcionResponse,
@@ -13,6 +14,11 @@ import {
  * Rate limiting parametrizable y separado por tipo de operación.
  * Backoff exponencial real en vez de delay lineal.
  */
+/** Clave de acceso registrada (43) o en procesamiento (70): el SRI ya la tiene. */
+const YA_RECIBIDO = ['43', '70'];
+
+const TIMEOUT_POR_DEFECTO_MS = { recepcion: 30_000, autorizacion: 60_000 };
+
 @Injectable()
 export class SriSoapClient {
   private readonly logger = new Logger(SriSoapClient.name);
@@ -32,10 +38,15 @@ export class SriSoapClient {
     const xmlBase64 = Buffer.from(xmlFirmado, 'utf-8').toString('base64');
 
     try {
-      const client = await this.soapFactory.getRecepcionClient(ambiente);
-      const [result] = await client.validarComprobanteAsync({
-        xml: xmlBase64,
-      });
+      const [result] = await this.conLimite(
+        'recepcion',
+        (ms) => this.soapFactory.getRecepcionClient(ambiente, ms),
+        (client, ms) =>
+          client.validarComprobanteAsync(
+            { xml: xmlBase64 },
+            { timeout: ms },
+          ) as Promise<[any]>,
+      );
 
       const response = result?.RespuestaRecepcionComprobante || result;
       this.logger.log(`Respuesta del SRI - Estado: ${response?.estado}`);
@@ -62,10 +73,15 @@ export class SriSoapClient {
 
     try {
       const ambiente = claveAcceso.charAt(23) as '1' | '2';
-      const client = await this.soapFactory.getAutorizacionClient(ambiente);
-      const [result] = await client.autorizacionComprobanteAsync({
-        claveAccesoComprobante: claveAcceso,
-      });
+      const [result] = await this.conLimite(
+        'autorizacion',
+        (ms) => this.soapFactory.getAutorizacionClient(ambiente, ms),
+        (client, ms) =>
+          client.autorizacionComprobanteAsync(
+            { claveAccesoComprobante: claveAcceso },
+            { timeout: ms },
+          ) as Promise<[any]>,
+      );
 
       const response = result?.RespuestaAutorizacionComprobante || result;
       this.logger.log(
@@ -78,6 +94,37 @@ export class SriSoapClient {
         `Error al consultar autorización: ${(error as Error).message}`,
       );
       throw error;
+    }
+  }
+
+  /**
+   * Un solo plazo para cargar el WSDL y llamar. Si vence al cargar, ya no se
+   * llama: no puede salir un envío después de darlo por perdido.
+   */
+  private async conLimite(
+    operacion: keyof typeof TIMEOUT_POR_DEFECTO_MS,
+    cargar: (ms: number) => Promise<Client>,
+    llamar: (client: Client, ms: number) => Promise<[any]>,
+  ): Promise<[any]> {
+    const porDefecto = TIMEOUT_POR_DEFECTO_MS[operacion];
+    const configurado = this.configService.get<number>(
+      `sri.rateLimiting.${operacion}.timeoutMs`,
+      porDefecto,
+    );
+    const ms = configurado > 0 ? configurado : porDefecto;
+
+    let temporizador: NodeJS.Timeout | undefined;
+    const limite = new Promise<never>((_, reject) => {
+      temporizador = setTimeout(
+        () => reject(new Error(`El SRI no respondió en ${ms} ms`)),
+        ms,
+      );
+    });
+    try {
+      const client = await Promise.race([cargar(ms), limite]);
+      return await Promise.race([llamar(client, ms), limite]);
+    } finally {
+      clearTimeout(temporizador);
     }
   }
 
@@ -143,8 +190,12 @@ export class SriSoapClient {
       throw ultimoError;
     }
 
-    if (!recepcion || recepcion.estado === 'DEVUELTA') {
-      const mensajes = recepcion ? this.extractMensajes(recepcion) : [];
+    const mensajes = recepcion ? this.extractMensajes(recepcion) : [];
+    // Pasa al reenviar cuando la primera respuesta se perdió: no es un rechazo
+    const yaRecibido = mensajes.some(({ identificador }) =>
+      YA_RECIBIDO.includes(String(identificador)),
+    );
+    if (!yaRecibido && (!recepcion || recepcion.estado === 'DEVUELTA')) {
       if (mensajes.length > 0) {
         this.logger.warn(
           `Comprobante DEVUELTA: ...${claveAcceso.slice(-8)} — Mensajes SRI: ${JSON.stringify(mensajes)}`,

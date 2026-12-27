@@ -13,7 +13,7 @@ import {
   PuntosEmisionRepository,
   type PuntoConEstablecimiento,
 } from './puntos-emision.repository';
-import { TipoComprobante } from '../sri/constants';
+import { TipoComprobante, type Ambiente } from '../sri/constants';
 import {
   CreatePuntoEmisionDto,
   UpdatePuntoEmisionDto,
@@ -49,12 +49,18 @@ export class PuntosEmisionService {
   /**
    * Listar puntos de emisión de un emisor
    */
-  async findAll(emisorId: string): Promise<PuntoEmisionResponseDto[]> {
+  async findAll(
+    emisorId: string,
+    ambiente: Ambiente,
+  ): Promise<PuntoEmisionResponseDto[]> {
     const rows = await this.repository.findManyByEmisor(emisorId);
 
     return Promise.all(
       rows.map(async (row) =>
-        this.mapToResponse(row, await this.getSecuencialesMap(row.id)),
+        this.mapToResponse(
+          row,
+          await this.getSecuencialesMap(row.id, ambiente),
+        ),
       ),
     );
   }
@@ -65,6 +71,7 @@ export class PuntosEmisionService {
   async findOne(
     emisorId: string,
     puntoEmisionId: string,
+    ambiente: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
     const row = await this.repository.findOne(emisorId, puntoEmisionId);
 
@@ -72,7 +79,10 @@ export class PuntosEmisionService {
       throw new NotFoundException(`Punto de emisión no encontrado`);
     }
 
-    const secuenciales = await this.getSecuencialesMap(puntoEmisionId);
+    const secuenciales = await this.getSecuencialesMap(
+      puntoEmisionId,
+      ambiente,
+    );
     return this.mapToResponse(row, secuenciales);
   }
 
@@ -84,6 +94,7 @@ export class PuntosEmisionService {
   async create(
     emisorId: string,
     dto: CreatePuntoEmisionDto,
+    ambiente: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
     // Verificar que el emisor existe (fuera de la transacción — solo lectura)
     if (!(await this.repository.emisorExists(emisorId))) {
@@ -135,7 +146,7 @@ export class PuntosEmisionService {
       `Punto de emisión ${dto.establecimiento}-${dto.puntoEmision} creado con secuenciales inicializados`,
     );
 
-    return this.findOne(emisorId, id);
+    return this.findOne(emisorId, id, ambiente);
   }
 
   /**
@@ -145,9 +156,10 @@ export class PuntosEmisionService {
     emisorId: string,
     puntoEmisionId: string,
     dto: UpdatePuntoEmisionDto,
+    ambiente: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
     // Verificar que existe y pertenece al emisor
-    await this.findOne(emisorId, puntoEmisionId);
+    await this.findOne(emisorId, puntoEmisionId, ambiente);
 
     // Actualizar establecimiento si cambió la dirección
     if (dto.direccionEstablecimiento !== undefined) {
@@ -167,7 +179,7 @@ export class PuntosEmisionService {
     }
 
     this.logger.log(`Punto de emisión ${puntoEmisionId} actualizado`);
-    return this.findOne(emisorId, puntoEmisionId);
+    return this.findOne(emisorId, puntoEmisionId, ambiente);
   }
 
   /**
@@ -176,8 +188,9 @@ export class PuntosEmisionService {
   async delete(
     emisorId: string,
     puntoEmisionId: string,
+    ambiente: Ambiente,
   ): Promise<PuntoEmisionResponseDto> {
-    const punto = await this.findOne(emisorId, puntoEmisionId);
+    const punto = await this.findOne(emisorId, puntoEmisionId, ambiente);
 
     if (punto.estado === 'INACTIVO') {
       throw new BadRequestException('El punto de emisión ya está inactivo');
@@ -186,7 +199,7 @@ export class PuntosEmisionService {
     await this.repository.update(puntoEmisionId, { estado: 'INACTIVO' });
 
     this.logger.log(`Punto de emisión ${puntoEmisionId} inactivado`);
-    return this.findOne(emisorId, puntoEmisionId);
+    return this.findOne(emisorId, puntoEmisionId, ambiente);
   }
 
   /**
@@ -194,12 +207,16 @@ export class PuntosEmisionService {
    */
   async getAllSecuencialesByEmisor(
     emisorId: string,
+    ambiente: Ambiente,
   ): Promise<
     Array<
       SecuencialResponseDto & { establecimiento: string; puntoEmision: string }
     >
   > {
-    const rows = await this.repository.findSecuencialesByEmisor(emisorId);
+    const rows = await this.repository.findSecuencialesByEmisor(
+      emisorId,
+      ambiente,
+    );
 
     return rows.map((row) => ({
       ...this.mapSecuencial(row),
@@ -214,11 +231,15 @@ export class PuntosEmisionService {
   async getSecuenciales(
     emisorId: string,
     puntoEmisionId: string,
+    ambiente: Ambiente,
   ): Promise<SecuencialResponseDto[]> {
     // Verificar que el punto pertenece al emisor
-    await this.findOne(emisorId, puntoEmisionId);
+    await this.findOne(emisorId, puntoEmisionId, ambiente);
 
-    const rows = await this.repository.findSecuenciales(puntoEmisionId);
+    const rows = await this.repository.findSecuenciales(
+      puntoEmisionId,
+      ambiente,
+    );
     return rows.map((row) => this.mapSecuencial(row));
   }
 
@@ -230,9 +251,10 @@ export class PuntosEmisionService {
     puntoEmisionId: string,
     tipoComprobante: string,
     dto: UpdateSecuencialDto,
+    ambiente: Ambiente,
   ): Promise<SecuencialResponseDto> {
     // Verificar que el punto pertenece al emisor
-    await this.findOne(emisorId, puntoEmisionId);
+    await this.findOne(emisorId, puntoEmisionId, ambiente);
 
     // Validar que el tipo de comprobante existe
     if (!TIPO_COMPROBANTE_LABELS[tipoComprobante]) {
@@ -250,6 +272,7 @@ export class PuntosEmisionService {
       puntoEmisionId,
       tipoComprobante,
       dto.ultimoSecuencial,
+      ambiente,
     );
 
     if (!row) {
@@ -269,8 +292,12 @@ export class PuntosEmisionService {
 
   private async getSecuencialesMap(
     puntoEmisionId: string,
+    ambiente: Ambiente,
   ): Promise<Record<string, number>> {
-    const rows = await this.repository.findSecuenciales(puntoEmisionId);
+    const rows = await this.repository.findSecuenciales(
+      puntoEmisionId,
+      ambiente,
+    );
 
     const map: Record<string, number> = {};
     for (const row of rows) {
@@ -285,6 +312,7 @@ export class PuntosEmisionService {
       id: row.id,
       puntoEmisionId: row.punto_emision_id,
       tipoComprobante: row.tipo_comprobante,
+      ambiente: row.ambiente,
       tipoDescripcion:
         TIPO_COMPROBANTE_LABELS[row.tipo_comprobante] || 'Desconocido',
       ultimoSecuencial,

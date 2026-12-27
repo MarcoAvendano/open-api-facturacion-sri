@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SriController } from './sri.controller';
+import { EmisorDeTenantService } from './services/emisor-de-tenant.service';
 import { SriService } from './sri.service';
 import { EmisoresService } from '../emisores/emisores.service';
 import { EventOwnerService } from '../../common/events/event-owner.service';
@@ -77,6 +78,7 @@ describe('SriController — Emisión Factura', () => {
     const module = await Test.createTestingModule({
       controllers: [SriController],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         {
           provide: SriService,
           useValue: {
@@ -106,7 +108,7 @@ describe('SriController — Emisión Factura', () => {
         {
           provide: EmisoresService,
           useValue: {
-            validateRucAccess: jest.fn().mockResolvedValue(undefined),
+            validateRucAccess: jest.fn().mockResolvedValue({}),
             findByTenantId: jest.fn(),
           },
         },

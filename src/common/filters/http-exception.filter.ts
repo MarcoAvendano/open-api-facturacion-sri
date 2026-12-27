@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { ConflictoConDatos } from './conflicto-con-datos';
 
 /** El token de SSE y la firma de los enlaces dan acceso a quien los lea. */
 const redact = (text: string) =>
@@ -55,6 +56,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       success: false,
       error: message,
+      ...(exception instanceof ConflictoConDatos
+        ? exception.datosPublicos()
+        : {}),
       ...(process.env.NODE_ENV === 'development' && stack ? { stack } : {}),
     });
   }

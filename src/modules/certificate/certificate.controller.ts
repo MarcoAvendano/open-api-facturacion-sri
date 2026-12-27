@@ -48,6 +48,7 @@ import { XmlSignerService } from '../sri/services/xml-signer.service';
 import { EmisoresService } from '../emisores/emisores.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
 
 @ApiTags('Certificates')
 @ApiBearerAuth('JWT')
@@ -164,6 +165,7 @@ export class CertificateController {
    * Delete a certificate
    */
   @Delete('delete-cert/:fileName')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({ summary: 'Eliminar un certificado' })
   @ApiParam({ name: 'fileName', description: 'Nombre del archivo .p12' })
   @ApiResponse({ status: 200, description: 'Certificado eliminado' })
@@ -222,6 +224,7 @@ export class CertificateController {
    * Upload a P12 certificate with validation
    */
   @Post('upload-cert')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({ summary: 'Subir certificado P12 con validación' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

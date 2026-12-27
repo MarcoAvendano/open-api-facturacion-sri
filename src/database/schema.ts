@@ -31,6 +31,9 @@ import { bytea, localDate } from './column-types';
  */
 type UpdateOf<Insert> = Partial<Omit<Insert, 'id'>>;
 
+export type EstadoCatalogo = 'ACTIVO' | 'INACTIVO';
+export type OrigenCatalogo = 'PORTAL' | 'API';
+
 export const user_role = pgEnum('user_role', ['SUPERADMIN', 'ADMIN', 'USER']);
 
 export const catalogo_impuestos = pgTable(
@@ -182,6 +185,8 @@ export const emisores = pgTable(
     certificado_valido_hasta: timestamp({ withTimezone: true, mode: 'date' }),
     certificado_sujeto: text(),
     certificado_updated_at: timestamp({ withTimezone: true, mode: 'date' }),
+    logo: bytea(),
+    logo_tipo: varchar({ length: 20 }),
   },
   (table) => [
     foreignKey({
@@ -190,6 +195,7 @@ export const emisores = pgTable(
       name: 'emisores_tenant_id_fkey',
     }).onDelete('cascade'),
     unique('emisores_ruc_key').on(table.ruc),
+    unique('emisores_tenant_id_key').on(table.tenant_id),
   ],
 );
 export type EmisoresSelect = typeof emisores.$inferSelect;
@@ -319,6 +325,7 @@ export const secuenciales = pgTable(
     tipo_comprobante: varchar({ length: 2 }).notNull(),
     ultimo_secuencial: integer().default(0),
     updated_at: timestamp({ withTimezone: true, mode: 'date' }).defaultNow(),
+    ambiente: varchar({ length: 1 }).$type<Ambiente>().notNull(),
   },
   (table) => [
     foreignKey({
@@ -326,9 +333,10 @@ export const secuenciales = pgTable(
       foreignColumns: [puntos_emision.id],
       name: 'secuenciales_punto_emision_id_fkey',
     }).onDelete('cascade'),
-    unique('secuenciales_punto_emision_id_tipo_comprobante_key').on(
+    unique('secuenciales_punto_tipo_ambiente_key').on(
       table.punto_emision_id,
       table.tipo_comprobante,
+      table.ambiente,
     ),
   ],
 );
@@ -368,6 +376,87 @@ export const auditoria = pgTable(
 export type AuditoriaSelect = typeof auditoria.$inferSelect;
 export type AuditoriaInsert = typeof auditoria.$inferInsert;
 export type AuditoriaUpdate = UpdateOf<AuditoriaInsert>;
+
+export const clientes = pgTable(
+  'clientes',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    tenant_id: uuid().notNull(),
+    tipo_identificacion: varchar({ length: 2 }).notNull(),
+    identificacion: varchar({ length: 20 }).notNull(),
+    razon_social: varchar({ length: 300 }).notNull(),
+    direccion: text(),
+    email: varchar({ length: 255 }),
+    telefono: varchar({ length: 20 }),
+    estado: varchar({ length: 10 })
+      .$type<EstadoCatalogo>()
+      .default('ACTIVO')
+      .notNull(),
+    origen: varchar({ length: 10 })
+      .$type<OrigenCatalogo>()
+      .default('PORTAL')
+      .notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'clientes_tenant_id_fkey',
+    }).onDelete('cascade'),
+    unique('clientes_tenant_identificacion_key').on(
+      table.tenant_id,
+      table.tipo_identificacion,
+      table.identificacion,
+    ),
+  ],
+);
+export type ClientesSelect = typeof clientes.$inferSelect;
+export type ClientesInsert = typeof clientes.$inferInsert;
+export type ClientesUpdate = UpdateOf<ClientesInsert>;
+
+export const productos = pgTable(
+  'productos',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    tenant_id: uuid().notNull(),
+    codigo: varchar({ length: 25 }).notNull(),
+    codigo_auxiliar: varchar({ length: 25 }),
+    nombre: varchar({ length: 300 }).notNull(),
+    precio: numeric({ precision: 18, scale: 6 }).notNull(),
+    codigo_porcentaje_iva: varchar({ length: 4 }),
+    estado: varchar({ length: 10 })
+      .$type<EstadoCatalogo>()
+      .default('ACTIVO')
+      .notNull(),
+    origen: varchar({ length: 10 })
+      .$type<OrigenCatalogo>()
+      .default('PORTAL')
+      .notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'productos_tenant_id_fkey',
+    }).onDelete('cascade'),
+    unique('productos_tenant_codigo_key').on(table.tenant_id, table.codigo),
+  ],
+);
+export type ProductosSelect = typeof productos.$inferSelect;
+export type ProductosInsert = typeof productos.$inferInsert;
+export type ProductosUpdate = UpdateOf<ProductosInsert>;
 
 export const comprobantes = pgTable(
   'comprobantes',
@@ -431,12 +520,55 @@ export const comprobantes = pgTable(
       foreignColumns: [puntos_emision.id],
       name: 'comprobantes_punto_emision_id_fkey',
     }),
+    foreignKey({
+      columns: [table.receptor_id],
+      foreignColumns: [clientes.id],
+      name: 'comprobantes_receptor_id_fkey',
+    }).onDelete('set null'),
     unique('comprobantes_clave_acceso_key').on(table.clave_acceso),
   ],
 );
 export type ComprobantesSelect = typeof comprobantes.$inferSelect;
 export type ComprobantesInsert = typeof comprobantes.$inferInsert;
 export type ComprobantesUpdate = UpdateOf<ComprobantesInsert>;
+
+export const referencias_externas = pgTable(
+  'referencias_externas',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    emisor_id: uuid().notNull(),
+    ambiente: varchar({ length: 1 }).notNull(),
+    tipo_comprobante: varchar({ length: 2 }).notNull(),
+    referencia: varchar({ length: 100 }).notNull(),
+    hash: varchar({ length: 64 }).notNull(),
+    clave_acceso: varchar({ length: 49 }),
+    created_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+    en_cola: boolean().default(false).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.emisor_id],
+      foreignColumns: [emisores.id],
+      name: 'referencias_externas_emisor_id_fkey',
+    }).onDelete('cascade'),
+    unique('referencias_externas_referencia_key').on(
+      table.emisor_id,
+      table.ambiente,
+      table.tipo_comprobante,
+      table.referencia,
+    ),
+  ],
+);
+export type ReferenciasExternasSelect =
+  typeof referencias_externas.$inferSelect;
+export type ReferenciasExternasInsert =
+  typeof referencias_externas.$inferInsert;
+export type ReferenciasExternasUpdate = UpdateOf<ReferenciasExternasInsert>;
 
 export const comprobante_detalles = pgTable(
   'comprobante_detalles',
@@ -463,6 +595,11 @@ export const comprobante_detalles = pgTable(
       foreignColumns: [comprobantes.id],
       name: 'comprobante_detalles_comprobante_id_fkey',
     }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.producto_id],
+      foreignColumns: [productos.id],
+      name: 'comprobante_detalles_producto_id_fkey',
+    }).onDelete('set null'),
   ],
 );
 export type ComprobanteDetallesSelect =

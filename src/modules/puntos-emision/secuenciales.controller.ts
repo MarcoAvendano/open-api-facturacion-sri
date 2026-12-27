@@ -1,15 +1,28 @@
-import { Controller, Get, Patch, Body, Param, Logger } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Patch,
+  Body,
+  Param,
+  Logger,
+  Query,
+  ParseEnumPipe,
+} from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiParam,
+  ApiQuery,
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { PuntosEmisionService } from './puntos-emision.service';
 import { EmisoresService } from '../emisores/emisores.service';
+import { ambienteDe } from '../emisores/ambiente-emisor';
+import { Ambiente } from '../sri/constants';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { JwtPayload } from '../auth/dto/auth.dto';
+import { JwtPayload, UserRole } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { SecuencialResponseDto, UpdateSecuencialDto } from './dto';
 
 @ApiTags('Emisores - Secuenciales')
@@ -30,6 +43,12 @@ export class SecuencialesController {
       'Obtiene todos los secuenciales de todos los puntos de emisión de un emisor. Útil para dashboards y vistas generales.',
   })
   @ApiParam({ name: 'emisorId', description: 'UUID del emisor' })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
+  })
   @ApiResponse({
     status: 200,
     description:
@@ -38,14 +57,22 @@ export class SecuencialesController {
   async getAllByEmisor(
     @Param('emisorId') emisorId: string,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<
     Array<
       SecuencialResponseDto & { establecimiento: string; puntoEmision: string }
     >
   > {
     // Validar acceso tenant antes de listar secuenciales
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.getAllSecuencialesByEmisor(emisorId);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.getAllSecuencialesByEmisor(
+      emisorId,
+      ambiente ?? ambienteDe(emisor),
+    );
   }
 
   @Get(':emisorId/:puntoEmisionId')
@@ -59,6 +86,12 @@ export class SecuencialesController {
     name: 'puntoEmisionId',
     description: 'UUID del punto de emisión',
   })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
+  })
   @ApiResponse({
     status: 200,
     description: 'Lista de secuenciales',
@@ -69,12 +102,22 @@ export class SecuencialesController {
     @Param('emisorId') emisorId: string,
     @Param('puntoEmisionId') puntoEmisionId: string,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<SecuencialResponseDto[]> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
-    return this.service.getSecuenciales(emisorId, puntoEmisionId);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
+    return this.service.getSecuenciales(
+      emisorId,
+      puntoEmisionId,
+      ambiente ?? ambienteDe(emisor),
+    );
   }
 
   @Patch(':emisorId/:puntoEmisionId/:tipoComprobante')
+  @Roles(UserRole.ADMIN, UserRole.SUPERADMIN)
   @ApiOperation({
     summary: 'Actualizar un secuencial específico',
     description:
@@ -89,6 +132,12 @@ export class SecuencialesController {
     name: 'tipoComprobante',
     description: 'Código del tipo de comprobante',
     example: '01',
+  })
+  @ApiQuery({
+    name: 'ambiente',
+    required: false,
+    enum: Ambiente,
+    description: 'Ambiente de los secuenciales. Por defecto, el del emisor',
   })
   @ApiResponse({
     status: 200,
@@ -106,13 +155,19 @@ export class SecuencialesController {
     @Param('tipoComprobante') tipoComprobante: string,
     @Body() dto: UpdateSecuencialDto,
     @CurrentUser() user: JwtPayload,
+    @Query('ambiente', new ParseEnumPipe(Ambiente, { optional: true }))
+    ambiente?: Ambiente,
   ): Promise<SecuencialResponseDto> {
-    await this.emisoresService.validateEmisorAccess(emisorId, user);
+    const emisor = await this.emisoresService.validateEmisorAccess(
+      emisorId,
+      user,
+    );
     return this.service.updateSecuencial(
       emisorId,
       puntoEmisionId,
       tipoComprobante,
       dto,
+      ambiente ?? ambienteDe(emisor),
     );
   }
 }

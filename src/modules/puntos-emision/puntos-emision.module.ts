@@ -10,6 +10,6 @@ import { EmisoresModule } from '../emisores/emisores.module';
   imports: [DatabaseModule, EmisoresModule],
   controllers: [PuntosEmisionController, SecuencialesController],
   providers: [PuntosEmisionService, PuntosEmisionRepository],
-  exports: [PuntosEmisionService],
+  exports: [PuntosEmisionService, PuntosEmisionRepository],
 })
 export class PuntosEmisionModule {}

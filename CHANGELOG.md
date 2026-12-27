@@ -10,6 +10,8 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 
 ### Añadido
 
+- **Factura con el emisor de la API key:** `emisor` es opcional en `POST /sri/emitir/factura` con API key; se completa con el emisor activo del tenant y su único punto de emisión activo. Con `referenciaExterna`, editar el emisor no cambia el pedido.
+- **Sincronizar un comprobante:** `POST /sri/comprobantes/:claveAcceso/sincronizar` (JWT o API key) guarda la autorización del SRI sin reenviar el XML.
 - **Módulo Integraciones:** el `ADMIN` de un tenant crea, lista y revoca API keys privadas (`sk_test_` y `sk_live_`) en `/integraciones/api-keys`. Un sistema externo las envía en `X-API-Key` para emitir, consultar y anular sin JWT. Ver [docs/integraciones.md](./docs/integraciones.md).
 - **Actualización de base de datos:** las instalaciones existentes deben ejecutar `database/actualizaciones/api-keys.sql` antes de desplegar.
 - **Administración:** `/admin/resumen` y `/admin/salud` dan los conteos y el estado de las dependencias al `SUPERADMIN`.
@@ -18,6 +20,32 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 - **Usuarios:** el `SUPERADMIN` lista usuarios y cambia su rol, tenant o estado en `/usuarios`.
 - **Invitaciones:** en `/invitaciones` genera un enlace de un solo uso, válido por 72 horas, con el que cada persona define su contraseña. Las instalaciones existentes deben ejecutar `database/actualizaciones/invitaciones.sql` antes de desplegar.
 - **Tenants:** `GET /tenants?q=` busca por nombre, combinable con los demás filtros.
+- **Secuenciales por ambiente:** pruebas y producción numeran por separado. Las rutas de secuenciales y de puntos de emisión aceptan `?ambiente=1|2`; sin él usan el del emisor. Cada secuencial devuelve su `ambiente`.
+- **Factura:** `propina` opcional en `POST /sri/emitir/factura`. Se suma al total, no a la base ni al IVA.
+- **Comprobantes:** `GET /sri/comprobantes?ambiente=1|2` filtra por ambiente. Una API key solo puede pedir el suyo (403 con el otro).
+- **Logo del emisor:** `PUT`, `GET` y `DELETE /emisores/:id/logo` (PNG o JPEG de hasta 1 MB, guardado en la base). `ADMIN` lo cambia y cualquier usuario del tenant lo lee; las API keys no acceden a estas rutas. Los emisores devuelven `tieneLogo` y el RIDE imprime el logo.
+- **Clientes y productos:** catálogo por tenant en `/clientes` y `/productos` (solo JWT). Los comprobantes se vinculan solos por identificación y código; en producción, al autorizarse, se crea el cliente que falte y, si emitió una API key, también el producto.
+- **Referencia externa:** `referenciaExterna` opcional en las cinco emisiones. Repetir el mismo pedido devuelve el comprobante ya emitido (200, `duplicado: true`); con otros datos o en curso responde 409. El listado y el detalle la devuelven.
+
+### Cambiado
+
+- **RIDE:** nuevo diseño de `templates/ride.html`, con secciones para factura, nota de crédito, nota de débito, guía de remisión y retención. La fecha de emisión sale sin hora. Las instalaciones con su propia copia de `templates/` deben actualizar `ride.html`, y el renderizado necesita un Carbone con el conversor Chrome.
+- **Ambiente al emitir:** con JWT y sin `ambiente`, se usa el del emisor y **ya no el del servidor** (`SRI_ENVIRONMENT`). Un emisor en producción emite comprobantes con validez fiscal aunque el servidor esté en `development`. Se respeta el `ambiente` enviado y, con API key, el de la key.
+- **Un emisor por tenant:** crear o asignar un segundo emisor, activo o inactivo, responde 409 `El tenant ya tiene un emisor`.
+- **Permisos:** solo `ADMIN` y `SUPERADMIN` crean, editan o inactivan el emisor y sus puntos de emisión, cambian secuenciales y suben o eliminan certificados. `USER` conserva la lectura y la emisión.
+
+### Corregido
+
+- `SRI_RECEPCION_TIMEOUT_MS` y `SRI_AUTORIZACION_TIMEOUT_MS` limitan cada llamada SOAP, incluida la carga del WSDL. Antes se leían y no se usaban.
+- Omitir `emisor` donde es obligatorio responde 400 `emisor es obligatorio`; antes, 500.
+- Documentación: rutas reales de `/catalogos` y variables WSDL obligatorias.
+- Si el SRI contesta que la clave de acceso ya está registrada (43) o en procesamiento (70), se consulta su autorización. Antes el comprobante quedaba `DEVUELTA` aunque el SRI lo tuviera.
+- Si el SRI no responde, las notas de crédito y de débito, retenciones y guías quedan guardadas como `PENDIENTE`, igual que las facturas. Antes no quedaba registro de ellas.
+- La factura ya no rechaza un descuento igual al subtotal por errores de redondeo (por ejemplo, 29 sobre 100 × 0.29).
+- El RIDE de notas, guías y retenciones imprime sus datos propios: documento modificado y motivo, razones, destinatarios con sus ítems e impuestos retenidos.
+- El RIDE muestra los detalles adicionales de cada línea, hasta 6 decimales en cantidad y precio unitario, el régimen RIMPE y el número de resolución del agente de retención.
+- Se guardan el período fiscal de la retención y, en la guía, la ruta, el establecimiento destino, el documento aduanero y la autorización del sustento (recortados al tamaño de su columna). Los comprobantes anteriores no tienen estos datos.
+- `GET /sri/comprobantes` respeta `page`: antes devolvía siempre la primera página.
 
 ### Seguridad
 
@@ -32,7 +60,13 @@ Este formato sigue el estándar [Keep a Changelog](https://keepachangelog.com/es
 ### Cómo actualizar
 
 1. En una base existente ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/ruc-unico.sql`. Si hay RUC repetidos, los lista y no cambia nada.
-2. Asigne tenant a los emisores que no lo tengan (el script los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez.
+2. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/emisor-unico-por-tenant.sql`. Si hay tenants con varios emisores, los lista con sus RUC y no cambia nada: decida cuál conserva cada tenant y mueva o elimine los demás (eliminar un emisor borra sus comprobantes).
+3. Revise el `ambiente` de cada emisor: ahora decide con qué ambiente emiten los usuarios que no lo envían.
+4. **Detenga la API**, ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/secuenciales-por-ambiente.sql` y despliegue la versión nueva: la anterior no puede emitir sobre el esquema nuevo. Cada contador se copia a pruebas y a producción para no repetir números; si un ambiente debe empezar en otro valor, cámbielo con `PATCH /emisores/secuenciales/...?ambiente=`.
+5. Asigne tenant a los emisores que no lo tengan (`ruc-unico.sql` los lista): como SUPERADMIN, `PUT /emisores/:id` con `{ "tenantId": "<uuid de un tenant activo>" }`. Solo se puede asignar una vez y a un tenant sin emisor.
+6. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/logo-emisor.sql` antes de desplegar. Si usa su propia copia de `templates/` (volumen `HOST_TEMPLATES_PATH`), actualice `ride.html` para que el RIDE muestre el logo.
+7. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/catalogo-clientes-productos.sql` antes de desplegar. Crea las tablas, crea los clientes de los comprobantes de producción autorizados (con los datos más recientes) y vincula los comprobantes existentes. No crea productos ni borra datos, y se puede repetir: hágalo otra vez después de desplegar para incluir lo emitido entre tanto.
+8. Ejecute `psql -v ON_ERROR_STOP=1 -d tu_db -f database/actualizaciones/referencia-externa.sql` antes de desplegar.
 
 ---
 

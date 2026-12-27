@@ -2,12 +2,14 @@ import {
   IsOptional,
   IsString,
   IsEnum,
+  IsInt,
   IsNumber,
   Min,
   Max,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { Ambiente } from '../constants';
 
 /**
  * Estados posibles de un comprobante
@@ -66,6 +68,15 @@ export class QueryComprobantesDto {
   @IsEnum(EstadoComprobante)
   estado?: EstadoComprobante;
 
+  @ApiPropertyOptional({
+    description:
+      'Ambiente SRI: 1 pruebas, 2 producción. Sin él se listan ambos; con API key, solo el de la key',
+    enum: Ambiente,
+  })
+  @IsOptional()
+  @IsEnum(Ambiente)
+  ambiente?: Ambiente;
+
   @ApiPropertyOptional({ description: 'Fecha de emisión desde (YYYY-MM-DD)' })
   @IsOptional()
   @IsString()
@@ -92,7 +103,7 @@ export class QueryComprobantesDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   page?: number = 1;
 
@@ -131,6 +142,7 @@ export class ComprobanteResponseDto {
   // Comprador/Sujeto
   identificacionComprador: string;
   razonSocialComprador: string;
+  referenciaExterna?: string | null;
 
   // Totales
   subtotal: number;

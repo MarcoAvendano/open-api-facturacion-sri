@@ -10,6 +10,15 @@ type QueryRunner = {
   ) => Promise<unknown>;
 };
 
+/** Violación del índice único indicado. */
+export const esDuplicado = (error: unknown, constraint: string): boolean => {
+  const { code, constraint: nombre } = error as {
+    code?: string;
+    constraint?: string;
+  };
+  return code === '23505' && nombre === constraint;
+};
+
 let installed = false;
 
 /**

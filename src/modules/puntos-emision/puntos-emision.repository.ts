@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { EmisionCacheService } from '../../common/cache/emision-cache.service';
 import { pgInput } from '../../database/column-types';
 import { DatabaseService } from '../../database/database.service';
+import { Ambiente } from '../sri/constants';
 import {
   emisores,
   establecimientos,
@@ -56,6 +57,19 @@ export class PuntosEmisionRepository {
       .orderBy(asc(establecimientos.codigo), asc(puntos_emision.codigo));
   }
 
+  /** Los puntos en los que se puede emitir: activos, de un establecimiento activo. */
+  async findActivosByEmisor(
+    emisorId: string,
+  ): Promise<PuntoConEstablecimiento[]> {
+    return this.selectConEstablecimiento().where(
+      and(
+        eq(establecimientos.emisor_id, emisorId),
+        eq(establecimientos.estado, 'ACTIVO'),
+        eq(puntos_emision.estado, 'ACTIVO'),
+      ),
+    );
+  }
+
   /** Exige el emisor: un punto ajeno no se encuentra. */
   async findOne(
     emisorId: string,
@@ -107,7 +121,8 @@ export class PuntosEmisionRepository {
   }
 
   /**
-   * Crea el punto con sus secuenciales en 0, y el establecimiento si no existe,
+   * Crea el punto con sus secuenciales en 0 para cada ambiente, y el
+   * establecimiento si no existe,
    * todo o nada. Si ya existe, `direccion` reemplaza la suya cuando se indica.
    */
   async createConSecuenciales(data: {
@@ -160,11 +175,14 @@ export class PuntosEmisionRepository {
         .returning({ id: puntos_emision.id });
 
       await tx.insert(secuenciales).values(
-        data.tiposComprobante.map((tipo_comprobante) => ({
-          punto_emision_id: punto.id,
-          tipo_comprobante,
-          ultimo_secuencial: 0,
-        })),
+        data.tiposComprobante.flatMap((tipo_comprobante) =>
+          Object.values(Ambiente).map((ambiente) => ({
+            punto_emision_id: punto.id,
+            tipo_comprobante,
+            ambiente,
+            ultimo_secuencial: 0,
+          })),
+        ),
       );
 
       return { id: punto.id, establecimientoCreado: !existente };
@@ -203,6 +221,7 @@ export class PuntosEmisionRepository {
 
   async findSecuencialesByEmisor(
     emisorId: string,
+    ambiente: Ambiente,
   ): Promise<SecuencialConPunto[]> {
     return this.db.orm
       .select({
@@ -211,6 +230,7 @@ export class PuntosEmisionRepository {
         tipo_comprobante: secuenciales.tipo_comprobante,
         ultimo_secuencial: secuenciales.ultimo_secuencial,
         updated_at: secuenciales.updated_at,
+        ambiente: secuenciales.ambiente,
         establecimiento: establecimientos.codigo,
         punto_emision: puntos_emision.codigo,
       })
@@ -223,7 +243,12 @@ export class PuntosEmisionRepository {
         establecimientos,
         eq(puntos_emision.establecimiento_id, establecimientos.id),
       )
-      .where(eq(establecimientos.emisor_id, emisorId))
+      .where(
+        and(
+          eq(establecimientos.emisor_id, emisorId),
+          eq(secuenciales.ambiente, ambiente),
+        ),
+      )
       .orderBy(
         asc(establecimientos.codigo),
         asc(puntos_emision.codigo),
@@ -231,11 +256,19 @@ export class PuntosEmisionRepository {
       );
   }
 
-  async findSecuenciales(puntoId: string): Promise<SecuencialesSelect[]> {
+  async findSecuenciales(
+    puntoId: string,
+    ambiente: Ambiente,
+  ): Promise<SecuencialesSelect[]> {
     return this.db.orm
       .select()
       .from(secuenciales)
-      .where(eq(secuenciales.punto_emision_id, puntoId))
+      .where(
+        and(
+          eq(secuenciales.punto_emision_id, puntoId),
+          eq(secuenciales.ambiente, ambiente),
+        ),
+      )
       .orderBy(asc(secuenciales.tipo_comprobante));
   }
 
@@ -243,6 +276,7 @@ export class PuntosEmisionRepository {
     puntoId: string,
     tipoComprobante: string,
     ultimoSecuencial: number,
+    ambiente: Ambiente,
   ): Promise<SecuencialesSelect | undefined> {
     const rows = await this.db.orm
       .update(secuenciales)
@@ -255,6 +289,7 @@ export class PuntosEmisionRepository {
         and(
           eq(secuenciales.punto_emision_id, puntoId),
           eq(secuenciales.tipo_comprobante, tipoComprobante),
+          eq(secuenciales.ambiente, ambiente),
         ),
       )
       .returning();

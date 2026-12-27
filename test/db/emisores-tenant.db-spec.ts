@@ -213,9 +213,14 @@ describe('RUC único y asignación de tenant', () => {
   });
 
   it('de dos asignaciones simultáneas gana una y la otra no aplica nada', async () => {
+    // Dos tenants sin emisor: el perdedor cae por el emisor, no por el tenant
+    const D = id(4);
+    await db.query(
+      `INSERT INTO tenants (id, nombre, estado) VALUES ('${D}', 'D', 'ACTIVO')`,
+    );
     juntar('findById');
     const resultados = await Promise.allSettled(
-      [A, B].map((tenantId) =>
+      [B, D].map((tenantId) =>
         service.update(SIN_TENANT, { tenantId, razonSocial: tenantId }),
       ),
     );
@@ -237,8 +242,8 @@ describe('RUC único y asignación de tenant', () => {
   });
 
   it.each([
-    ['tenants distintos', A, B],
-    ['el mismo tenant', A, A],
+    ['tenants distintos', B, INACTIVO],
+    ['el mismo tenant', B, B],
     ['sin tenant', undefined, undefined],
   ])(
     'dos altas simultáneas del mismo RUC (%s): una gana, la otra recibe 400',

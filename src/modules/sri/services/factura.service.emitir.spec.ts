@@ -16,6 +16,8 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogoValidatorService } from './catalogo-validator.service';
 import { CreateFacturaDto } from '../dto';
 import { TipoIdentificacion, FormaPago, Ambiente } from '../constants';
+import { VinculoCatalogoService } from '../../vinculos/vinculo-catalogo.service';
+import { ReferenciaExternaService } from '../referencias/referencia-externa.service';
 
 /**
  * Tests unitarios para FacturaService.emitirFactura
@@ -164,7 +166,12 @@ describe('FacturaService — Emisión', () => {
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ReferenciaExternaService, useValue: {} },
         FacturaService,
+        {
+          provide: VinculoCatalogoService,
+          useValue: { vincular: jest.fn() },
+        },
         {
           provide: ClaveAccesoService,
           useValue: {
@@ -310,7 +317,10 @@ describe('FacturaService — Emisión', () => {
       mensajes: [],
     });
 
-    const result = await service.emitirFactura(createValidDto());
+    const dto = createValidDto();
+    dto.ambiente = Ambiente.PRODUCCION;
+
+    const result = await service.emitirFactura(dto);
 
     expect(result.success).toBe(true);
     expect(result.estado).toBe('AUTORIZADO');
@@ -345,6 +355,7 @@ describe('FacturaService — Emisión', () => {
     expect(repository.getNextSecuencial).toHaveBeenCalledWith(
       'pe-uuid-1',
       '01',
+      Ambiente.PRODUCCION,
       mockTx,
     );
     expect(claveAccesoService.generate).toHaveBeenCalledWith(
@@ -377,6 +388,51 @@ describe('FacturaService — Emisión', () => {
       ],
       mockTx,
     );
+  });
+
+  it('suma la propina al total, sin sumarla a la base ni al IVA', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '0702202601092438363100110010010000000161245294013',
+      estado: 'AUTORIZADO',
+      fechaAutorizacion: '2026-02-07T12:00:00Z',
+      numeroAutorizacion: '1234567890',
+      xmlAutorizado: '<factura>autorizado</factura>',
+      mensajes: [],
+    });
+    const dto = createValidDto();
+    dto.propina = 20.05;
+
+    await service.emitirFactura(dto);
+
+    const [{ infoFactura }] = xmlBuilderService.buildFactura.mock.calls[0];
+    expect(infoFactura).toMatchObject({
+      totalSinImpuestos: 200,
+      propina: 20.05,
+      importeTotal: 244.05,
+    });
+    expect(infoFactura.totalConImpuestos[0].valor).toBe(24);
+    expect(repository.createComprobante).toHaveBeenCalledWith(
+      expect.objectContaining({ propina: 20.05, importe_total: 244.05 }),
+      mockTx,
+    );
+  });
+
+  it('sin propina el total y el XML quedan como antes', async () => {
+    sriSoapClient.enviarYAutorizar.mockResolvedValue({
+      success: true,
+      claveAcceso: '0702202601092438363100110010010000000161245294013',
+      estado: 'AUTORIZADO',
+      fechaAutorizacion: '2026-02-07T12:00:00Z',
+      numeroAutorizacion: '1234567890',
+      xmlAutorizado: '<factura>autorizado</factura>',
+      mensajes: [],
+    });
+    await service.emitirFactura(createValidDto());
+
+    const [{ infoFactura }] = xmlBuilderService.buildFactura.mock.calls[0];
+    expect(infoFactura.propina).toBeUndefined();
+    expect(infoFactura.importeTotal).toBe(224);
   });
 
   it('avisa el rechazo que el SRI informa como NO AUTORIZADO', async () => {
@@ -755,6 +811,26 @@ describe('FacturaService — Emisión', () => {
     );
 
     expectNothingIssued();
+  });
+
+  it('acepta un descuento total aunque el producto no sea exacto en binario', async () => {
+    const dto = createValidDto();
+    // 100 * 0.29 es 28.999999999999996 en punto flotante
+    Object.assign(dto.detalles[0], {
+      cantidad: 100,
+      precioUnitario: 0.29,
+      descuento: 29,
+    });
+    dto.detalles[0].impuestos[0].baseImponible = 0;
+    dto.detalles[0].impuestos[0].valor = 0;
+    dto.secuencial = '1';
+
+    await service.generarXmlPreview(dto);
+
+    const [{ detalles, infoFactura }] =
+      xmlBuilderService.buildFactura.mock.calls[0];
+    expect(detalles[0].precioTotalSinImpuesto).toBe(0);
+    expect(infoFactura.importeTotal).toBe(0);
   });
 
   // ==========================================

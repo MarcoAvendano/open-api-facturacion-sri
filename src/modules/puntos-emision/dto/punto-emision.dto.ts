@@ -7,6 +7,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Ambiente } from '../../sri/constants';
 
 export class CreatePuntoEmisionDto {
   @ApiProperty({
@@ -118,6 +119,12 @@ export class SecuencialResponseDto {
 
   @ApiProperty({ description: 'Código del tipo de comprobante', example: '01' })
   tipoComprobante: string;
+
+  @ApiProperty({
+    description: 'Ambiente SRI del contador: 1 pruebas, 2 producción',
+    enum: Ambiente,
+  })
+  ambiente: Ambiente;
 
   @ApiProperty({ description: 'Descripción del tipo', example: 'Factura' })
   tipoDescripcion: string;

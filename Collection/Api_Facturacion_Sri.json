@@ -437,7 +437,7 @@
                 "emisores"
               ]
             },
-            "description": "Crea emisor. ambiente: PRUEBAS|PRODUCCION. El ID se guarda en emisorId."
+            "description": "Crea emisor. ambiente: PRUEBAS|PRODUCCION. El ID se guarda en emisorId. Requiere ADMIN o SUPERADMIN. Un emisor por tenant: 409 \"El tenant ya tiene un emisor\"."
           },
           "response": []
         },
@@ -465,7 +465,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo."
+            "description": "Actualiza emisor. Valida acceso por tenant. SUPERADMIN puede enviar \"tenantId\" (UUID) para asignar un emisor sin tenant a un tenant activo. Requiere ADMIN o SUPERADMIN. 409 si el tenant ya tiene un emisor."
           },
           "response": []
         },
@@ -484,7 +484,77 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Inactiva emisor (soft delete). Valida acceso por tenant."
+            "description": "Inactiva emisor (soft delete). Valida acceso por tenant. Requiere ADMIN o SUPERADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /emisores/:id/logo — Descargar Logo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "Bytes de la imagen. Cualquier usuario del tenant; no admite API keys. 404 si no tiene logo."
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /emisores/:id/logo — Subir Logo",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "PNG o JPEG de hasta 1 MB en el campo logo; reemplaza el anterior. Requiere ADMIN o SUPERADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /emisores/:id/logo — Quitar Logo",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/emisores/{{emisorId}}/logo",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "emisores",
+                "{{emisorId}}",
+                "logo"
+              ]
+            },
+            "description": "Quita el logo; se puede repetir. Requiere ADMIN o SUPERADMIN."
           },
           "response": []
         }
@@ -509,7 +579,7 @@
                 "{{certFileName}}"
               ]
             },
-            "description": "Elimina certificado .p12 y limpia los campos de certificado en emisores asociados."
+            "description": "Elimina certificado .p12 y limpia los campos de certificado en emisores asociados. Requiere ADMIN o SUPERADMIN."
           },
           "response": []
         },
@@ -663,7 +733,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Lista puntos de emisión activos de un emisor con sus secuenciales."
+            "description": "Lista puntos de emisión activos de un emisor con sus secuenciales. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -684,7 +754,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Obtiene un punto de emisión con todos sus secuenciales."
+            "description": "Obtiene un punto de emisión con todos sus secuenciales. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -728,7 +798,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Crea punto de emisión e inicializa secuenciales para todos los tipos (01,04,05,06,07). Error 409 si ya existe."
+            "description": "Crea punto de emisión e inicializa secuenciales para todos los tipos (01,04,05,06,07). Error 409 si ya existe. Un secuencial por tipo y ambiente. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -758,7 +828,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Actualiza descripción y/o dirección del punto de emisión."
+            "description": "Actualiza descripción y/o dirección del punto de emisión. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -779,7 +849,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Inactiva punto de emisión (soft delete)."
+            "description": "Inactiva punto de emisión (soft delete). Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         }
@@ -804,7 +874,7 @@
                 "{{emisorId}}"
               ]
             },
-            "description": "Todos los secuenciales de todos los puntos del emisor."
+            "description": "Todos los secuenciales de todos los puntos del emisor. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -825,7 +895,7 @@
                 "{{puntoEmisionId}}"
               ]
             },
-            "description": "Secuenciales de un punto específico (uno por tipo de comprobante)."
+            "description": "Secuenciales de un punto específico (uno por tipo de comprobante). Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         },
@@ -856,7 +926,7 @@
                 "01"
               ]
             },
-            "description": "Modifica secuencial de un tipo. Tipos: 01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención. Error 400 si valor negativo."
+            "description": "Modifica secuencial de un tipo. Tipos: 01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención. Error 400 si valor negativo. Requiere ADMIN o SUPERADMIN. Acepta ?ambiente=1|2 (secuenciales); por defecto, el del emisor."
           },
           "response": []
         }
@@ -906,6 +976,35 @@
               ]
             },
             "description": "Genera, firma y envía factura al SRI.\n\nEl secuencial se auto-genera si se omite.\nLa claveAcceso se guarda automáticamente.\n\nRate limit: 10 facturas/min por IP."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /sri/emitir/factura — Emitir con referencia externa",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"referenciaExterna\": \"ORDEN-1042\",\n    \"fechaEmision\": \"07/02/2026\",\n    \"emisor\": {\n        \"ruc\": \"0000000000001\",\n        \"razonSocial\": \"CARLOS ANTONIO MERA LEON\",\n        \"nombreComercial\": \"MERA SERVICIOS\",\n        \"dirMatriz\": \"Guayaquil, Ecuador\",\n        \"dirEstablecimiento\": \"Guayaquil, Local Principal\",\n        \"establecimiento\": \"001\",\n        \"puntoEmision\": \"001\",\n        \"obligadoContabilidad\": \"SI\"\n    },\n    \"comprador\": {\n        \"tipoIdentificacion\": \"05\",\n        \"identificacion\": \"0957771397\",\n        \"razonSocial\": \"PEDRO GONZALEZ RUIZ\",\n        \"direccion\": \"Quito, Ecuador\"\n    },\n    \"detalles\": [\n        {\n            \"codigoPrincipal\": \"SERV001\",\n            \"codigoAuxiliar\": \"AUX001\",\n            \"descripcion\": \"Consultoría Empresarial 1\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 50.00,\n            \"descuento\": 10.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 50.00,\n                    \"valor\": 7.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV002\",\n            \"codigoAuxiliar\": \"AUX002\",\n            \"descripcion\": \"Consultoría Empresarial 2\",\n            \"cantidad\": 2,\n            \"precioUnitario\": 30.00,\n            \"descuento\": 5.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 55.00,\n                    \"valor\": 8.25\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV003\",\n            \"codigoAuxiliar\": \"AUX003\",\n            \"descripcion\": \"Servicio Técnico 3\",\n            \"cantidad\": 3,\n            \"precioUnitario\": 20.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 60.00,\n                    \"valor\": 9.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV004\",\n            \"codigoAuxiliar\": \"AUX004\",\n            \"descripcion\": \"Servicio Técnico 4\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 100.00,\n            \"descuento\": 10.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 90.00,\n                    \"valor\": 13.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV005\",\n            \"codigoAuxiliar\": \"AUX005\",\n            \"descripcion\": \"Desarrollo Software 5\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 200.00,\n            \"descuento\": 20.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 180.00,\n                    \"valor\": 27.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV006\",\n            \"codigoAuxiliar\": \"AUX006\",\n            \"descripcion\": \"Desarrollo Software 6\",\n            \"cantidad\": 2,\n            \"precioUnitario\": 80.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 160.00,\n                    \"valor\": 24.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV007\",\n            \"codigoAuxiliar\": \"AUX007\",\n            \"descripcion\": \"Soporte Técnico 7\",\n            \"cantidad\": 5,\n            \"precioUnitario\": 10.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 50.00,\n                    \"valor\": 7.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV008\",\n            \"codigoAuxiliar\": \"AUX008\",\n            \"descripcion\": \"Soporte Técnico 8\",\n            \"cantidad\": 2,\n            \"precioUnitario\": 25.00,\n            \"descuento\": 5.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 45.00,\n                    \"valor\": 6.75\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV009\",\n            \"codigoAuxiliar\": \"AUX009\",\n            \"descripcion\": \"Capacitación 9\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 150.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 150.00,\n                    \"valor\": 22.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV010\",\n            \"codigoAuxiliar\": \"AUX010\",\n            \"descripcion\": \"Capacitación 10\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 120.00,\n            \"descuento\": 20.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 100.00,\n                    \"valor\": 15.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV011\",\n            \"codigoAuxiliar\": \"AUX011\",\n            \"descripcion\": \"Mantenimiento 11\",\n            \"cantidad\": 3,\n            \"precioUnitario\": 40.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 120.00,\n                    \"valor\": 18.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV012\",\n            \"codigoAuxiliar\": \"AUX012\",\n            \"descripcion\": \"Mantenimiento 12\",\n            \"cantidad\": 2,\n            \"precioUnitario\": 60.00,\n            \"descuento\": 10.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 110.00,\n                    \"valor\": 16.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV013\",\n            \"codigoAuxiliar\": \"AUX013\",\n            \"descripcion\": \"Auditoría 13\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 300.00,\n            \"descuento\": 50.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 250.00,\n                    \"valor\": 37.50\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV014\",\n            \"codigoAuxiliar\": \"AUX014\",\n            \"descripcion\": \"Auditoría 14\",\n            \"cantidad\": 1,\n            \"precioUnitario\": 180.00,\n            \"descuento\": 0.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 180.00,\n                    \"valor\": 27.00\n                }\n            ]\n        },\n        {\n            \"codigoPrincipal\": \"SERV015\",\n            \"codigoAuxiliar\": \"AUX015\",\n            \"descripcion\": \"Consultoría Final 15\",\n            \"cantidad\": 2,\n            \"precioUnitario\": 75.00,\n            \"descuento\": 10.00,\n            \"impuestos\": [\n                {\n                    \"codigo\": \"2\",\n                    \"codigoPorcentaje\": \"4\",\n                    \"tarifa\": 15,\n                    \"baseImponible\": 140.00,\n                    \"valor\": 21.00\n                }\n            ]\n        }\n    ],\n    \"pagos\": [\n        {\n            \"formaPago\": \"01\",\n            \"total\": 0\n        }\n    ],\n    \"infoAdicional\": [\n        {\n            \"nombre\": \"Vendedor\",\n            \"valor\": \"Carlos Mera\"\n        },\n        {\n            \"nombre\": \"Orden\",\n            \"valor\": \"ORD-2026-001\"\n        }\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{url}}/sri/emitir/factura",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "sri",
+                "emitir",
+                "factura"
+              ]
+            },
+            "description": "Repetir el mismo pedido devuelve 200 con duplicado: true. 409 si cambian los datos o la emisión está en curso o es incierta. Ver docs/integraciones.md."
           },
           "response": []
         },
@@ -1214,7 +1313,7 @@
                 {
                   "key": "tipoComprobante",
                   "value": "01",
-                  "description": "01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención",
+                  "description": "01=Factura, 04=NC, 05=ND, 06=Guía, 07=Retención Filtro opcional ambiente=1|2; con API key solo el suyo (403 con el otro).",
                   "disabled": true
                 },
                 {
@@ -2457,6 +2556,327 @@
               ]
             },
             "description": "Revoca la key con efecto inmediato."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "20.- Clientes y Productos",
+      "item": [
+        {
+          "name": "GET /clientes — Listar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "estado",
+                  "value": "ACTIVO",
+                  "disabled": true
+                },
+                {
+                  "key": "origen",
+                  "value": "PORTAL",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Solo con JWT. Sin estado, solo ACTIVO."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes — Crear cliente",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            },
+            "description": "409 con id y estado si ya existe.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipoIdentificacion\": \"05\",\n  \"identificacion\": \"1710034065\",\n  \"razonSocial\": \"Juan Pérez\",\n  \"email\": \"juan@ejemplo.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /clientes/{{clienteId}} — Obtener cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /clientes/{{clienteId}} — Editar cliente",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": "null borra un dato opcional.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"telefono\": \"0999999999\",\n  \"direccion\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /clientes/{{clienteId}} — Dar de baja",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes/{{clienteId}}/reactivar — Reactivar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/clientes/{{clienteId}}/reactivar",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "reactivar"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /productos — Listar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "estado",
+                  "value": "ACTIVO",
+                  "disabled": true
+                },
+                {
+                  "key": "origen",
+                  "value": "PORTAL",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Solo con JWT. Sin estado, solo ACTIVO."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /productos — Crear producto",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos"
+              ]
+            },
+            "description": "409 con id y estado si ya existe.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"SERV-001\",\n  \"nombre\": \"Servicio de consultoría\",\n  \"precio\": 100,\n  \"codigoPorcentajeIva\": \"4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /productos/{{productoId}} — Obtener producto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /productos/{{productoId}} — Editar producto",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": "null borra un dato opcional.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio\": 120,\n  \"codigoAuxiliar\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /productos/{{productoId}} — Dar de baja",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "description": "Requiere ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /productos/{{productoId}}/reactivar — Reactivar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{url}}/productos/{{productoId}}/reactivar",
+              "host": [
+                "{{url}}"
+              ],
+              "path": [
+                "productos",
+                "{{productoId}}",
+                "reactivar"
+              ]
+            },
+            "description": "Requiere ADMIN."
           },
           "response": []
         }

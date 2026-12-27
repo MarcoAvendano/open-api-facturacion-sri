@@ -79,3 +79,8 @@ skills-lock.json
 .jcbv-memory
 .agent-skills
 AGENTS.md
+
+# Certificados de firma subidos por los emisores
+/certs
+/xmls
+/pdfs

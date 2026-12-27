@@ -5,9 +5,12 @@ import {
   ValidateNested,
   Matches,
   IsEnum,
+  IsNumber,
+  Min,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
   EmisorDto,
   CompradorDto,
@@ -15,13 +18,17 @@ import {
   PagoDto,
   CampoAdicionalDto,
 } from './common.dto';
+import { ReferenciaExterna } from './referencia-externa';
 import { Ambiente, TipoEmision } from '../constants';
 
 export class CreateFacturaDto {
+  @ReferenciaExterna()
+  referenciaExterna?: string;
+
   @ApiPropertyOptional({
-    description: 'Ambiente de emisión',
+    description:
+      'Ambiente SRI: 1 pruebas, 2 producción. Por defecto, el de la API key o, sin key, el del emisor',
     enum: Ambiente,
-    default: Ambiente.PRUEBAS,
   })
   @IsOptional()
   @IsEnum(Ambiente)
@@ -80,6 +87,18 @@ export class CreateFacturaDto {
   pagos: PagoDto[];
 
   @ApiPropertyOptional({
+    description:
+      'Propina en dólares. Se suma al total de la factura, no a la base ni al IVA. Los pagos deben incluirla',
+    example: 10.5,
+    minimum: 0,
+  })
+  // No IsOptional: dejaría pasar null
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  propina?: number;
+
+  @ApiPropertyOptional({
     description: 'Información adicional',
     type: [CampoAdicionalDto],
   })
@@ -93,6 +112,21 @@ export class CreateFacturaDto {
   @IsOptional()
   @IsString()
   guiaRemision?: string;
+}
+
+/** Cuerpo de la emisión: con API key, `emisor` se puede omitir. */
+export class EmitirFacturaDto extends OmitType(CreateFacturaDto, [
+  'emisor',
+] as const) {
+  @ApiPropertyOptional({
+    description:
+      'Información del emisor. Obligatoria con JWT. Con API key, si se omite se completa con el emisor activo del tenant y su único punto de emisión activo',
+    type: EmisorDto,
+  })
+  // ValidateNested admite `undefined`; el controlador exige el emisor sin key
+  @ValidateNested()
+  @Type(() => EmisorDto)
+  emisor?: EmisorDto;
 }
 
 export class FacturaResponseDto {
@@ -116,6 +150,43 @@ export class FacturaResponseDto {
 
   @ApiPropertyOptional({ description: 'Mensajes del SRI' })
   mensajes?: any[];
+
+  @ApiPropertyOptional({
+    description: 'La referencia externa ya se había emitido (200)',
+  })
+  duplicado?: boolean;
+}
+
+export class SincronizarComprobanteResponseDto {
+  @ApiProperty({ description: 'Clave de acceso de 49 dígitos' })
+  claveAcceso: string;
+
+  @ApiProperty({ description: 'Estado guardado después de sincronizar' })
+  estado: string;
+
+  @ApiProperty({ description: 'Estado antes de sincronizar' })
+  estadoAnterior: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Estado que respondió el SRI, o `NO EXISTE`. Ausente si no se consultó',
+  })
+  estadoSri?: string;
+
+  @ApiProperty({ description: 'Si cambió el estado guardado' })
+  actualizado: boolean;
+
+  @ApiPropertyOptional({ description: 'Solo si está AUTORIZADO' })
+  fechaAutorizacion?: string;
+
+  @ApiPropertyOptional({ description: 'Solo si está AUTORIZADO' })
+  numeroAutorizacion?: string;
+
+  @ApiProperty({ description: 'Resultado en texto' })
+  mensaje: string;
+
+  @ApiPropertyOptional({ description: 'Mensajes del SRI', type: [String] })
+  errores?: string[];
 }
 
 export class ConsultaAutorizacionDto {

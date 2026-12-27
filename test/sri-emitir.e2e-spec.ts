@@ -8,6 +8,7 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import request from 'supertest';
 import { SriController } from '../src/modules/sri/sri.controller';
+import { EmisorDeTenantService } from '../src/modules/sri/services/emisor-de-tenant.service';
 import { SriService } from '../src/modules/sri/sri.service';
 import { EmisoresService } from '../src/modules/emisores/emisores.service';
 import { ConfigService } from '@nestjs/config';
@@ -76,6 +77,7 @@ describe('SRI Emitir Factura — Integration Tests (supertest)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       controllers: [SriController],
       providers: [
+        { provide: EmisorDeTenantService, useValue: {} },
         {
           provide: SriService,
           useValue: {
